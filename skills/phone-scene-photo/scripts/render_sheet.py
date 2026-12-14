@@ -105,7 +105,8 @@ def article(shot, index):
         note = f'<p class="pick-note">握姿反例 · {escape(shot["grip_review"])}</p>'
     original = ""
     if shot.get("render") and shot["render"] != shot["prompt"]:
-        original = f"""<details><summary>实际生图用的完整提示词</summary>
+        heading = "实际编辑指令 · 需原图" if shot.get("base") else "实际生图用的完整提示词"
+        original = f"""<details><summary>{heading}</summary>
 <p class="render" data-index="{index}">{escape(shot['render'])}</p>
 <button data-copy="render" data-index="{index}">复制完整提示词</button></details>"""
     sketch = linked_image(shot.get("sketch_image"), shot["title"] + " · 分镜草图")
@@ -126,12 +127,13 @@ def article(shot, index):
 <button data-use="suggest">将建议填入返修区</button>
 <h4>独立重拍</h4><p class="reshoot" data-index="{index}">{escape(review['prompt'])}</p>
 <button data-copy="reshoot" data-index="{index}">复制独立重拍词</button></details>"""
+    copy_label = "复制独立重拍词" if shot.get("base") and original else "复制提示词"
     file = escape(shot.get("image_name", ""))
     return f"""<article id="shot-{index+1}" data-file="{file}" data-ratio="{escape(shot['ratio'])}">{photo}
 <div class="row"><b>{escape(shot['id'])}</b><span>{escape(shot['ratio'])}</span>{badge}</div>
 <h3>{escape(shot['title'])}</h3>{note}
 <p class="prompt" data-index="{index}">{escape(shot['prompt'])}</p>
-<div class="row tools"><button data-copy="prompt" data-index="{index}">复制提示词</button>
+<div class="row tools"><button data-copy="prompt" data-index="{index}">{copy_label}</button>
 {style_button}<button data-use="edit">只改这条</button></div>
 {note_block}{original}{sketch}</article>"""
 

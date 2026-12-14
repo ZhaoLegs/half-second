@@ -68,6 +68,16 @@ class RenderTest(unittest.TestCase):
         for label in ("手部造型", "手机与人", "语音对话", "语音远距唤醒", "屏幕内容", "手臂与手", "干爽"):
             self.assertIn("· " + label + "。", text)
 
+    def test_prompt_delivery_and_edit_history(self):
+        item = dict(self.shot, base="original.png", render="只移走背景杂物。",
+                    prompt="中景，从使用者左肩后拍。")
+        self.save(self.new / "镜头.json", [item])
+        self.run_tool("render_sheet.py", "镜头.json", "镜头.html")
+        text = self.page("镜头.html", 0)
+        for signal in ("实际编辑指令 · 需原图", "复制独立重拍词", item["render"], item["prompt"],
+                       "出图后按编号逐张附上完整中文提示词", "· 场景减法。"):
+            self.assertIn(signal, text)
+
     def test_review_and_comparison(self):
         # The exporters embed bytes, no image decoder or published samples needed.
         self.shot["image"] = "shot.png"

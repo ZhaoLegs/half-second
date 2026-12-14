@@ -75,6 +75,7 @@ function revisionRules(change) {
   else if (speech && !/贴耳/.test(action)) topics.push('手机与人','语音对话');
   else if (grip || movement || /单手(?:只读|读屏|看屏|看消息)/.test(action)) topics.push('手机与人');
   if (/主屏|(?:手机|默认)桌面|桌面图标|屏幕内容|常规屏幕|手机界面/i.test(action)) topics.push('屏幕内容');
+  if (/(?:背景|场景|环境|东西|道具|陈设|杂物|布景).{0,15}(?:乱|杂|多|挤|不够干净|不干净|简洁|干净|精简)|(?:精简|简化|清理|清空|收掉|移除|去掉).{0,6}(?:背景|场景|道具|杂物)/.test(edits)) topics.push('场景减法');
   if (!topics.length) return [];
   return ['仅在本次要求修改的范围内应用以下规则。',
     ...master.split(/\r?\n/).filter(line=>topics.some(topic=>line.startsWith('· '+topic+'。')))];
@@ -90,7 +91,7 @@ function instruction() {
       '要求换为默认手机时，统一使用'+$('device').textContent+'。未要求换机则保留原设备。',
       ...revisionRules(text),
       '以本次修改为先。除指定改动及相关的反光、投影和接触关系，保留其余设定。保留原画幅'+(a.dataset.ratio?' '+a.dataset.ratio:'')+'。',
-      send?'请基于对应原图返修，只出一张独立照片。找不到对应原图时先索要底图。':'本次只改词，不生成图片。给一条改完即可单独使用的完整摄影提示词。'].join('\n');
+      send?'请基于对应原图返修，只出一张独立照片。找不到对应原图时先索要底图。出图后附一条独立重拍词，另列需原图的实际编辑指令，各用一个可复制代码块。':'本次只改词，不生成图片。给一条改完即可单独使用的完整摄影提示词。'].join('\n');
   }
   if (route==='written'&&!text) {
     appendReferences(parts);
@@ -112,14 +113,14 @@ function instruction() {
         '只写 1 条可独立复制的中文摄影提示词。共 '+n+' 条提示词。');
     }
   }
-  if (series.checked) parts.push('同系列。整组统一穿搭配色、光影、画幅和手机外观，每条独立写明约束。沿用共同风格，按内容变化机位和景别。');
+  if (series.checked) parts.push('同系列。整组统一穿搭配色、光影、画幅和手机外观，每条独立写明约束。沿用共同风格，指定景别时只改变视角与动作，未指定时可变化景别。');
   if (n>1) parts.push('成组默认统一摄影风格，少安排举机拍照。文案指定的动作、风格和数量优先。');
   appendReferences(parts);
   parts.push('新图默认使用'+$('device').textContent+'。每条独立注明机型和颜色。文案另有指定或无手机时遵从文案。');
   if (oneScenePerBrief()) parts.push('默认共 '+n+' 个场景、'+n+' 条中文摄影提示词。未明确要求出图时，只给文字，不生成草图或照片。');
   else if (mode.value==='text') parts.push('本次只写提示词，不生成草图或照片。');
   else if(mode.value==='draft') parts.push('每条文案仅画一张主镜头草图，共 '+lines().length+' 张草图，不出写实照片。');
-  else parts.push('按每条提示词分别生成 1 张写实摄影参考图，共 '+n+' 张独立单幅图，与提示词逐一对应。不画草图，不做拼版或多格图。');
+  else parts.push('按每条提示词分别生成 1 张写实摄影参考图，共 '+n+' 张独立单幅图，与提示词逐一对应。不画草图，不做拼版或多格图。出图后按编号逐张附上完整中文提示词，每条单独一个可复制代码块。');
   return parts.join('\n');
 }
 
