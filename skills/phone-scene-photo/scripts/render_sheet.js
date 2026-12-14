@@ -47,6 +47,9 @@ function styleCue(a) {
   return '风格参考「'+label(a)+'」。只借下方描述的光色、材质和拍摄距离。题材、人物和动作以本次文案为准。忽略参考中的机型、镜头布局与机身色。\n'+sample;
 }
 const master=$('master').textContent;
+const rules=master.split(/\r?\n/);
+const modelRule=rules.find(line=>line.startsWith('· 生图模型。'));
+const creativeBrief=rules.filter(line=>line!==modelRule).join('\n');
 function appendReferences(parts) {
   if (styleShot) parts.push(styleCue(styleShot));
   if (cue) parts.push('采用以下穿搭配色，按本次动作调整机位。',cue.textContent);
@@ -76,12 +79,14 @@ function revisionRules(change) {
   else if (grip || movement || /单手(?:只读|读屏|看屏|看消息)/.test(action)) topics.push('手机与人');
   if (/主屏|(?:手机|默认)桌面|桌面图标|屏幕内容|常规屏幕|手机界面/i.test(action)) topics.push('屏幕内容');
   if (/(?:背景|场景|环境|东西|道具|陈设|杂物|布景).{0,15}(?:乱|杂|多|挤|不够干净|不干净|简洁|干净|精简)|(?:精简|简化|清理|清空|收掉|移除|去掉).{0,6}(?:背景|场景|道具|杂物)/.test(edits)) topics.push('场景减法');
+  if (/弯腰|弓背|驼背|含胸|探头|伸颈|耸肩|低头|前倾|俯身|坐姿|站姿|读屏姿态|脖子前伸/.test(edits)) topics.push('读屏姿态');
+  if (/(?:人物|人像|模特|表情|眼神|笑容|皮肤|脸|人看起来).{0,10}(?:假|僵|呆|自然|塑料|蜡|真实|AI感)|摆拍|磨皮|网红脸|假笑|千人一面|人物状态/i.test(edits)) topics.push('人物状态');
   if (!topics.length) return [];
   return ['仅在本次要求修改的范围内应用以下规则。',
-    ...master.split(/\r?\n/).filter(line=>topics.some(topic=>line.startsWith('· '+topic+'。')))];
+    ...rules.filter(line=>topics.some(topic=>line.startsWith('· '+topic+'。')))];
 }
 function instruction() {
-  const n=total(), text=value(), parts=[master];
+  const n=total(), text=value(), parts=[creativeBrief];
   if (route==='revise') {
     const a=current();
     const target=a===local?'本地底图 '+a.dataset.file:label(a)+(a.dataset.file?'　底图文件 '+a.dataset.file:'');
@@ -90,16 +95,19 @@ function instruction() {
       ...(a===local?['以随附照片为准，若未收到图片请索取对应底图。']:['独立摄影词',draft(a)]),'本次修改',text,
       '要求换为默认手机时，统一使用'+$('device').textContent+'。未要求换机则保留原设备。',
       ...revisionRules(text),
+      ...(send && modelRule ? [modelRule] : []),
       '以本次修改为先。除指定改动及相关的反光、投影和接触关系，保留其余设定。保留原画幅'+(a.dataset.ratio?' '+a.dataset.ratio:'')+'。',
       send?'请基于对应原图返修，只出一张独立照片。找不到对应原图时先索要底图。出图后附一条独立重拍词，另列需原图的实际编辑指令，各用一个可复制代码块。':'本次只改词，不生成图片。给一条改完即可单独使用的完整摄影提示词。'].join('\n');
   }
   if (route==='written'&&!text) {
+    parts[0]=master;
     appendReferences(parts);
     return parts.join('\n');
   }
   const ratio=$('ratio').value;
   const framing=ratio==='自动'?(series.checked||n>1?'为整组自动选择一个统一画幅':'按场景自动选择画幅'):'画幅比例为 '+ratio;
   parts.push('','本次任务',framing+'。');
+  if (mode.value!=='text' && modelRule) parts.push(modelRule);
   if (route==='random') {
     parts.push('随机来一组。一共创作 '+n+' 个'+(n===1?'':'不同的')+'手机生活场景，每个场景只写 1 条可独立复制的中文摄影提示词，共 '+n+' 条。');
     if(text) parts.push('整组的场景方向（不按行拆分）',text);
@@ -113,8 +121,8 @@ function instruction() {
         '只写 1 条可独立复制的中文摄影提示词。共 '+n+' 条提示词。');
     }
   }
-  if (series.checked) parts.push('同系列。整组统一穿搭配色、光影、画幅和手机外观，每条独立写明约束。沿用共同风格，指定景别时只改变视角与动作，未指定时可变化景别。');
-  if (n>1) parts.push('成组默认统一摄影风格，少安排举机拍照。文案指定的动作、风格和数量优先。');
+  if (series.checked) parts.push('同系列。整组统一穿搭配色、光影、画幅和手机外观，每条独立写明约束。沿用共同风格，指定景别时保持景别，变化视角与动作，未指定时可变化景别。');
+  if (n>1) parts.push('成组默认统一摄影风格，不同场景默认用不同模特，连续故事或指定同人时保持身份。少安排举机拍照。文案指定的动作、风格和数量优先。');
   appendReferences(parts);
   parts.push('新图默认使用'+$('device').textContent+'。每条独立注明机型和颜色。文案另有指定或无手机时遵从文案。');
   if (oneScenePerBrief()) parts.push('默认共 '+n+' 个场景、'+n+' 条中文摄影提示词。未明确要求出图时，只给文字，不生成草图或照片。');
@@ -140,7 +148,7 @@ function update() {
   for(const id of ['presets','seriesRow','ratioLabel']) $(id).hidden=editing;
   $('countLabel').hidden=batch||editing;
   $('customLabel').hidden=batch||editing||count.value!=='custom';
-  $('seriesHint').textContent=random?'保持整组光色、穿搭与手机一致。':'每行一个场景，统一光色、穿搭和手机。';
+  $('seriesHint').textContent=random?'统一光色，默认每景换人。':'每行一景，统一光色，默认换人。';
   $('quantity').textContent=random?'数量':'每条';
   for(const o of count.options) o.textContent=o.value==='custom'?'自定':o.value+(random?' 个场景':' 个方案');
   $('applied').hidden=editing||!(styleShot||cue);

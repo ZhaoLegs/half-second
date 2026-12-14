@@ -197,7 +197,7 @@ def render(shots):
 <textarea id="brief" aria-label="新文案" rows="3" placeholder="写一句文案，例如「女生在看书，桌上放着一部手机」。多条文案请换行。"></textarea>
 <textarea id="direction" aria-label="随机场景方向" rows="3" hidden placeholder="例如夏日街头，每张一人。留空让 AI 自由选景。"></textarea>
 <textarea id="change" aria-label="修改说明" rows="3" hidden placeholder="只写想改的地方，例如保留坐姿和机位，让窗外树影更安静。"></textarea>
-<div class="series" id="seriesRow"><label><input id="series" type="checkbox">同系列</label><span id="seriesHint">每行一个场景，统一光色、穿搭和手机。</span></div>
+<div class="series" id="seriesRow"><label><input id="series" type="checkbox">同系列</label><span id="seriesHint">每行一景，统一光色，默认换人。</span></div>
 <div id="applied" hidden><div id="chosenStyle" hidden><span></span><button data-clear="style">移除风格</button></div>
 <div id="chosenCue" hidden><span></span><button data-clear="cue">移除配色</button></div></div>
 <div class="actions">

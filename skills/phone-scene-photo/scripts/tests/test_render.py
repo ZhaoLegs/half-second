@@ -65,7 +65,8 @@ class RenderTest(unittest.TestCase):
         self.assertIn("&lt;script&gt;example()&lt;/script&gt;", text)
         self.assertEqual(text.count('class="swatch-card"'), 4)
         self.assertIn("一部无标识的浅银色直板手机", text)
-        for label in ("手部造型", "手机与人", "语音对话", "语音远距唤醒", "屏幕内容", "手臂与手", "干爽"):
+        for label in ("手部造型", "手机与人", "语音对话", "语音远距唤醒", "屏幕内容", "手臂与手", "干爽",
+                      "生图模型", "人物状态", "读屏姿态", "同组选角"):
             self.assertIn("· " + label + "。", text)
 
     def test_prompt_delivery_and_edit_history(self):
@@ -75,7 +76,8 @@ class RenderTest(unittest.TestCase):
         self.run_tool("render_sheet.py", "镜头.json", "镜头.html")
         text = self.page("镜头.html", 0)
         for signal in ("实际编辑指令 · 需原图", "复制独立重拍词", item["render"], item["prompt"],
-                       "出图后按编号逐张附上完整中文提示词", "· 场景减法。"):
+                       "出图后按编号逐张附上完整中文提示词", "· 场景减法。",
+                       "GPT Image 2.6", "不同场景默认用不同模特"):
             self.assertIn(signal, text)
 
     def test_review_and_comparison(self):
