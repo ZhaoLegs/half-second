@@ -1,0 +1,4 @@
+interface:
+  display_name: "手机场景摄影"
+  short_description: "把文案变成手机生活场景摄影提示词，支持系列拍摄、握姿检查和局部返修"
+  default_prompt: "用 $phone-scene-photo 帮我选择一个自然的手机生活场景，写一条中文摄影提示词。"
