@@ -6,3 +6,7 @@ node_modules/
 .agents/
 提示词/
 *.zip
+dist/
+*.task
+*.blend
+*.blend1

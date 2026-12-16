@@ -53,7 +53,7 @@ const creativeBrief=rules.filter(line=>line!==modelRule).join('\n');
 function appendReferences(parts) {
   if (styleShot) parts.push(styleCue(styleShot));
   if (cue) parts.push('采用以下穿搭配色，按本次动作调整机位。',cue.textContent);
-  if (styleShot||cue) parts.push('忽略样片中的汗珠、湿发和旧握姿。人物保持干爽，逐镜按本次动作决定握姿与手机朝向。与手机语音对话时须看清正面屏幕，免手持时手机在人物一臂内、屏幕朝上，贴耳电话等按各自动作取景。常规亮屏默认显示简洁主屏幕，指定界面和相机取景按本次文案处理。');
+  if (styleShot||cue) parts.push('忽略样片中的汗珠、湿发和旧握姿。人物保持干爽，逐镜按本次动作决定握姿与手机朝向。与手机语音对话时屏幕朝向使用者，机位决定能看见正面还是背面，免手持时手机在人物一臂内、屏幕朝上，贴耳电话等按各自动作取景。无界面要求时允许深色玻璃自然反光，指定界面和相机取景按本次文案处理。');
 }
 function revisionRules(change) {
   // 按本次指定的修改分别引用母指令，原词和要求保留的部分不触发规则。
@@ -77,10 +77,11 @@ function revisionRules(change) {
   if (free) topics.push('语音远距唤醒');
   else if (speech && !/贴耳/.test(action)) topics.push('手机与人','语音对话');
   else if (grip || movement || /单手(?:只读|读屏|看屏|看消息)/.test(action)) topics.push('手机与人');
+  if (/视频通话|视频对话|视频聊天|视频交流|竖拍|横拍|拍照|取景/.test(action)) topics.push('视频与拍摄');
   if (/主屏|(?:手机|默认)桌面|桌面图标|屏幕内容|常规屏幕|手机界面/i.test(action)) topics.push('屏幕内容');
   if (/(?:背景|场景|环境|东西|道具|陈设|杂物|布景).{0,15}(?:乱|杂|多|挤|不够干净|不干净|简洁|干净|精简)|(?:精简|简化|清理|清空|收掉|移除|去掉).{0,6}(?:背景|场景|道具|杂物)/.test(edits)) topics.push('场景减法');
-  if (/弯腰|弓背|驼背|含胸|探头|伸颈|耸肩|低头|前倾|俯身|坐姿|站姿|读屏姿态|脖子前伸/.test(edits)) topics.push('读屏姿态');
-  if (/(?:人物|人像|模特|表情|眼神|笑容|皮肤|脸|人看起来).{0,10}(?:假|僵|呆|自然|塑料|蜡|真实|AI感)|摆拍|磨皮|网红脸|假笑|千人一面|人物状态/i.test(edits)) topics.push('人物状态');
+  if (/弯腰|弓背|驼背|含胸|探头|伸颈|耸肩|低头|前倾|俯身|坐姿|站姿|读屏姿态|脖子前伸|肩膀|肩颈|扣肩|缩脖|肘部|手肘|舒展/.test(edits)) topics.push('读屏姿态');
+  if (/(?:人物|人像|模特|表情|眼神|笑容|皮肤|脸|人看起来).{0,10}(?:假|僵|呆|自然|塑料|蜡|真实|AI感)|眼神涣散|视线|肤质|肤理|摆拍|磨皮|网红脸|假笑|千人一面|人物状态/i.test(edits)) topics.push('人物状态');
   if (!topics.length) return [];
   return ['仅在本次要求修改的范围内应用以下规则。',
     ...rules.filter(line=>topics.some(topic=>line.startsWith('· '+topic+'。')))];

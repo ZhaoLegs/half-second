@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:">
+<title>手机精修 · 本地工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:3.5vw;max-width:1550px;color:#202521;background:#f6f6f2;font:15px/1.55 system-ui,sans-serif}
+header,nav,footer,label{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:23px;margin:0}b{font-size:13px;letter-spacing:.06em}p,small,output{color:#59635c;font-size:13px}output{font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:minmax(0,1fr) 294px;gap:26px;margin:24px 0}
+aside{background:white;padding:20px;border-radius:14px}nav{justify-content:start;margin-bottom:12px}
+button{background:#fff;border:1px solid #d5dbd6;color:#282f29;font:inherit;font-size:13px;padding:8px 13px;border-radius:8px;cursor:pointer}
+button:hover{border-color:#23604b}button.on,button.primary{color:white;background:#21583e;border-color:#21583e}
+button:disabled{opacity:.45;cursor:not-allowed}
+#preview{width:100%;height:auto;background:#dee1dc;display:block;border-radius:10px;cursor:crosshair}
+input{width:100%;accent-color:#21583e;margin:0 0 12px}hr{border:0;border-top:1px solid #eee;margin:18px 0}
+footer{margin-top:10px}#message{color:#933}#edits{margin:10px 0}
+@media(max-width:800px){main{grid-template-columns:1fr;gap:14px}aside{padding:16px}button{padding:8px}}
+</style>
+<body>
+<header><h1>手机精修　<span style="font-weight:400">/　对位与遮挡</span></h1><b>本地处理　·　原片保留</b></header>
+<p id="message">请用 phone_studio.py 的 fit 或 compose 命令载入照片与三维图层。</p>
+<main hidden id="workspace" style="display:none">
+<section>
+<nav><button id="result" class="on">试合成</button><button id="source">原片</button><button id="mask">手指遮挡</button><button id="zoom">看全图</button></nav>
+<canvas id="preview" width="1200" height="780"></canvas>
+<footer><small id="pos"></small><small id="info"></small></footer>
+</section>
+<aside>
+<b>位置与质感</b><p>调整机身中心和焦点。需改三维角度或比例时，导出参数后重新渲染。</p>
+<div id="sliders"></div>
+<hr><b>保护原片中的手指</b>
+<p>切到「手指遮挡」，沿指尖轮廓依次点选。每根手指单独闭合，路径固定在原片上。</p>
+<nav id="edits"><button id="close">闭合</button><button id="undo">撤销</button><button id="clear">清空</button></nav>
+<hr><nav><button class="primary" id="png">导出 PNG</button><button id="json">导出参数</button><button id="reset">还原</button></nav>
+</aside>
+</main>
+<script>
+'use strict';
+const input = /*PHOTO_DATA*/null;
+const el = id => document.getElementById(id);
+const bitmap = data => new Promise((resolve,reject) => {
+  const image = new Image();
+  image.onload = () => resolve(image);
+  image.onerror = () => reject(new Error('PNG 解码失败'));
+  image.src = 'data:image/png;base64,' + data;
+});
+function canvas(w,h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c.getContext('2d');
+}
+async function start({photo,layer,cfg}) {
+  const [original, plate] = await Promise.all([bitmap(photo),bitmap(layer)]);
+  const w = original.width, h = original.height, n = plate.width;
+  const output = canvas(w,h), temp = canvas(n,n);
+  const settings = structuredClone(cfg);
+  function composite() {
+    const {center,protect,shadow,blur,gain} = settings;
+    const [x,y] = [center[0]-n/2,center[1]-n/2];
+    const path = new Path2D(protect);
+    temp.clearRect(0,0,n,n);
+    temp.save();
+    temp.filter = 'brightness('+gain+') blur('+blur+'px)';
+    temp.drawImage(plate,0,0);
+    temp.restore();
+    temp.save();
+    temp.translate(-x,-y);
+    temp.globalCompositeOperation = 'source-atop';
+    if(settings.shade) {
+      const [shape,radius,alpha] = settings.shade;
+      temp.save();
+      temp.fillStyle='rgba(26,25,28,'+alpha+')';
+      temp.filter='blur('+radius+'px)';
+      temp.fill(new Path2D(shape));
+      temp.restore();
+    }
+    // 投影与前景分别计算，指缘不会残留黑色实心轮廓。
+    temp.save();
+    temp.translate(-w-n,0);
+    temp.shadowColor = 'rgba(43,22,12,'+shadow[3]+')';
+    temp.shadowOffsetX=shadow[0]+w+n;
+    temp.shadowOffsetY=shadow[1];
+    temp.shadowBlur=shadow[2];
+    temp.fill(path);
+    temp.restore();
+    temp.globalCompositeOperation = 'destination-out';
+    temp.fill(path);
+    temp.restore();
+    output.clearRect(0,0,w,h);
+    output.drawImage(original,0,0);
+    output.drawImage(temp.canvas,x,y);
+  }
+  if (location.hash === '#export') {
+    composite();
+    document.body.textContent = output.canvas.toDataURL('image/png');
+    return;
+  }
+  el('workspace').style.display='grid';
+  el('message').textContent='';
+  const view = el('preview'), v = view.getContext('2d');
+  let points=[], history=[], full=false, mode='result', rect;
+  const controls=[];
+  function slider(name,obj,index,min,max,step) {
+    const label=document.createElement('label'), val=document.createElement('output');
+    label.append(name,val);
+    const slide=document.createElement('input');
+    Object.assign(slide,{type:'range',min,max,step});
+    slide.setAttribute('aria-label',name);
+    slide.oninput=()=>{obj[index]=+slide.value;show()};
+    el('sliders').append(label,slide);
+    controls.push(()=>{slide.value=obj[index];val.textContent=obj[index].toFixed(2)});
+  }
+  slider('水平位置',settings.center,0,Math.max(0,cfg.center[0]-50),Math.min(w-1,cfg.center[0]+50),.25);
+  slider('垂直位置',settings.center,1,Math.max(0,cfg.center[1]-50),Math.min(h-1,cfg.center[1]+50),.25);
+  slider('明度',settings,'gain',.25,2,.01);
+  slider('柔化',settings,'blur',0,12,.05);
+  slider('接触阴影',settings.shadow,3,0,1,.01);
+  function show() {
+    const moved = cfg.principal && settings.center.some((v,i) => v!==cfg.center[i]);
+    el('png').disabled=Boolean(moved);
+    if(!points.length) el('message').textContent=moved
+      ? '离轴机位已移动。当前仅预览位置，请导出参数后用 fit 重算透视，或还原位置后导出 PNG。' : '';
+    controls.forEach(f=>f());
+    composite();
+    const width = Math.min(n*1.3,w), height = Math.min(n*.98,h);
+    const ox = Math.min(w-width,Math.max(0,cfg.center[0]-width/2));
+    const oy = Math.min(h-height,Math.max(0,cfg.center[1]-height/2));
+    rect = full ? [0,0,w,h] : [ox,oy,width,height];
+    view.height = Math.round(view.width*rect[3]/rect[2]);
+    v.drawImage(mode==='result'?output.canvas:original,...rect,0,0,view.width,view.height);
+    if (mode==='mask') {
+      v.save();
+      v.scale(view.width/rect[2],view.height/rect[3]);
+      v.translate(-rect[0],-rect[1]);
+      v.fillStyle='rgba(0,193,145,.38)';
+      v.fill(new Path2D(settings.protect));
+      v.lineWidth=2*rect[2]/view.width;
+      v.strokeStyle='#ffff63'; v.fillStyle='#ffff63';v.beginPath();
+      for(const [x,y] of points){v.lineTo(x,y);v.fillRect(x-v.lineWidth,y-v.lineWidth,v.lineWidth*2,v.lineWidth*2)}
+      v.stroke();v.restore();
+    }
+    for(const m of ['result','source','mask'])el(m).classList.toggle('on',m===mode);
+    el('info').textContent = w+' × '+h+'  ·  '+(full?'全图':'局部')+'  ·  '+points.length+' 个未闭合点';
+  }
+  for(const m of ['result','source','mask']) el(m).onclick=()=>{mode=m; show()};
+  el('zoom').onclick=()=>{full=!full;el('zoom').textContent=full?'看局部':'看全图';show()};
+  function coord(e) {
+    const box=view.getBoundingClientRect();
+    return [rect[0]+(e.clientX-box.left)*rect[2]/box.width,
+            rect[1]+(e.clientY-box.top)*rect[3]/box.height].map(p=>+p.toFixed(2));
+  }
+  view.onpointermove=e=>{el('pos').textContent=coord(e).join(' , ')+' px'};
+  view.onclick=e=>{if(mode==='mask'){points.push(coord(e));show()}};
+  el('close').onclick=()=>{
+    if(points.length<3)return;
+    history.push(settings.protect);
+    settings.protect+=' M'+points.map(p=>p.join(' ')).join(' L')+' Z';
+    points=[];show();
+  };
+  el('undo').onclick=()=>{if(points.length)points.pop();else if(history.length)settings.protect=history.pop();show()};
+  el('clear').onclick=()=>{history.push(settings.protect);settings.protect='';points=[];show()};
+  el('reset').onclick=()=>{
+    for(const key of ['center','shadow'])Object.assign(settings[key],cfg[key]);
+    for(const key of ['protect','gain','blur'])settings[key]=cfg[key];
+    points=[];history=[];mode='result';show();
+  };
+  function download(blob,name) {
+    if(points.length){el('message').textContent='请先闭合或撤销正在绘制的轮廓。';return}
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+    el('message').textContent='';
+  }
+  el('png').onclick=()=>output.canvas.toBlob(b=>download(b,'composite.png'));
+  el('json').onclick=()=>download(new Blob([JSON.stringify(settings,null,2)],{type:'application/json'}),'placement.json');
+  show();
+}
+if(input)start(input).catch(e=>{el('message').textContent='无法加载图片或参数。'+e.message});
+</script>
+</body>
+</html>

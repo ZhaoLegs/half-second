@@ -25,6 +25,7 @@ class WorkflowTest(unittest.TestCase):
         self.script.parent.mkdir(parents=True)
         (self.skill / "SKILL.md").touch()
         shutil.copyfile(SCRIPT, self.script)
+        shutil.copyfile(SCRIPT.with_name("quality.py"), self.script.with_name("quality.py"))
 
     def invoke(self, *args, cwd=None, check=True):
         return subprocess.run(
@@ -78,6 +79,22 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(item["batch"], "街角")
         self.assertTrue(item["in_catalog"])
         self.assertEqual((shots.read_bytes(), catalog.read_bytes()), original)
+
+    def test_quality_report_shows_pending_and_flags_invalid_manifest(self):
+        batch = self.library / "玻璃房"
+        batch.mkdir(parents=True)
+        (batch / "镜头.json").write_text('[{"id":"A1","image":"A1.png"}]', encoding="utf-8")
+        (batch / "A1.png").write_bytes(b"test image")
+        quality = self.script.with_name("quality.py")
+        subprocess.run([sys.executable, "-B", str(quality), str(batch), "--init", "--first"],
+                       cwd=self.project, capture_output=True, check=True)
+        result = self.invoke("--write")
+        self.assertIn("首轮通过 0/1", result.stdout)
+        self.assertIn("当前通过 0/1", result.stdout)
+        [item] = json.loads((self.library / "工作流.json").read_bytes())["batches"]
+        self.assertEqual(item["quality"]["current"]["pending"], 1)
+        (batch / "验收.json").write_text("{}", encoding="utf-8")
+        self.assertIn("验收记录需核对", self.invoke().stdout)
 
     def test_refuse_write_inside_skill(self):
         for cwd in (self.skill.parent, self.skill, self.script.parent):

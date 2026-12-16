@@ -65,7 +65,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("&lt;script&gt;example()&lt;/script&gt;", text)
         self.assertEqual(text.count('class="swatch-card"'), 4)
         self.assertIn("一部无标识的浅银色直板手机", text)
-        for label in ("手部造型", "手机与人", "语音对话", "语音远距唤醒", "屏幕内容", "手臂与手", "干爽",
+        for label in ("手部造型", "手机与人", "语音对话", "视频与拍摄", "语音远距唤醒", "屏幕内容", "手臂与手", "干爽",
                       "生图模型", "人物状态", "读屏姿态", "同组选角"):
             self.assertIn("· " + label + "。", text)
 

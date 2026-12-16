@@ -113,6 +113,12 @@ def inspect(folder, names, catalog):
         if recorded.get("stage") in STAGES:
             item["recorded_stage"] = recorded["stage"]
             item["stage_matches_files"] = recorded["stage"] == stage
+    if (folder / "验收.json").is_file():
+        from quality import assess
+        try:
+            _, item["quality"] = assess(folder)
+        except (OSError, ValueError, TypeError) as error:
+            item["quality_error"] = str(error)
     return item
 
 
@@ -160,6 +166,14 @@ def main():
             flags.append("对照")
         if item["picked"]:
             flags.append("选片")
+        if "quality" in item:
+            from quality import describe
+            report = item["quality"]
+            if "first" in report:
+                flags.append(describe("首轮", report["first"]))
+            flags.append(describe("当前", report["current"]))
+        if "quality_error" in item:
+            flags.append("验收记录需核对 " + item["quality_error"])
         if not item["in_catalog"]:
             flags.append("未进镜头库")
         prev = f" 上一版 {item['previous']}" if item["previous"] else ""
