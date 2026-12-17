@@ -16,7 +16,6 @@ from urllib.request import urlopen
 
 CACHE_ROOT = (Path.home() / "Library/Caches" if sys.platform == "darwin" else
               Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")).expanduser())
-DEFAULT_MODELS = CACHE_ROOT / "phone-scene-photo/mediapipe"
 MAX_CANDIDATES = 4
 MODEL_INFO = {
     "pose": {
@@ -33,6 +32,18 @@ ARM = {"left_shoulder": 11, "left_elbow": 13, "left_wrist": 15,
 FACE = {"nose_root": 168, "nose_tip": 1, "chin": 152, "upper_lip": 13, "lower_lip": 14,
         "right_outer": 33, "right_inner": 133, "right_iris": 468,
         "left_outer": 263, "left_inner": 362, "left_iris": 473}
+
+
+def default_models(root):
+    """优先使用新目录，升级时复用旧版已有的模型缓存。"""
+    current = root / "half-second/mediapipe"
+    legacy = root / "phone-scene-photo/mediapipe"
+    if not current.exists() and any((legacy / f"{key}.task").is_file() for key in MODEL_INFO):
+        return legacy
+    return current
+
+
+DEFAULT_MODELS = default_models(CACHE_ROOT)
 
 
 def sha(path, algorithm="sha256"):

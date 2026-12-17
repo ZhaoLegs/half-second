@@ -3,7 +3,7 @@
 脚本使用 Python 3 标准库。以下命令假设当前目录是工作项目，技能已全局安装。若是项目安装，把第一行的 `$HOME` 改为 `$PWD`。
 
 ```bash
-skill="$HOME/.agents/skills/phone-scene-photo"
+skill="$HOME/.agents/skills/half-second"
 mkdir -p "提示词/候车室"
 ```
 

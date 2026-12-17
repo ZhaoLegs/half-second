@@ -265,7 +265,7 @@ $('copyView').onclick=()=>{$('inspect').close();copyText(instruction())};
 $('saveText').onclick=()=>{
   const url=URL.createObjectURL(new Blob([instruction()],{type:'text/plain;charset=utf-8'}));
   const link=document.createElement('a');
-  link.href=url;link.download='手机场景-'+(route==='revise'?titleOf(current()):'创作指令')+'.txt';
+  link.href=url;link.download='半秒-'+(route==='revise'?titleOf(current()):'创作指令')+'.txt';
   link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 $('assemble').onclick=()=>copyText(instruction());

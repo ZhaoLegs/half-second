@@ -1,12 +1,13 @@
 # 三维手机与握姿预演
 
-从仓库根目录进入 `skills/phone-scene-photo`。以下示例用 uv 在独立的 Python 3.11 环境里运行，首次运行会安装脚本声明的依赖。每次输出选一个新目录。照片和生成的工作台页面请保存在仓库外，页面内嵌原片与图层。
+在工作项目根目录执行。下例使用全局安装的半秒，项目安装时把 `$HOME` 换成 `$PWD`。以下示例用 uv 在独立的 Python 3.11 环境里运行，首次运行会安装脚本声明的依赖。每次输出选一个新目录。照片和生成的工作台页面请保存在仓库外，页面内嵌原片与图层。
 
 ## 先看机身和手势
 
 ```sh
-uv run --python 3.11 scripts/phone_studio.py model --out ~/phone-demo/model
-uv run --python 3.11 scripts/phone_studio.py grip landscape --out ~/phone-demo/grip
+skill="$HOME/.agents/skills/half-second"
+uv run --python 3.11 "$skill/scripts/phone_studio.py" model --out ~/phone-demo/model
+uv run --python 3.11 "$skill/scripts/phone_studio.py" grip landscape --out ~/phone-demo/grip
 ```
 
 打开 `phone.png` 看透明图层，用 Blender 编辑 `phone.blend`。机身是参数化摄影道具，外廓约 71.9 × 150 × 8.75 毫米。给 `model` 加 `--front` 看黑色正面，或用 `--screen ~/phone-demo/screen.png` 贴自己的竖屏界面。
@@ -25,7 +26,8 @@ uv run --python 3.11 scripts/phone_studio.py grip landscape --out ~/phone-demo/g
 ```
 
 ```sh
-uv run --python 3.11 scripts/phone_studio.py fit ~/phone-demo/photo.png ~/phone-demo/placement.json --manual --out ~/phone-demo/fit
+skill="$HOME/.agents/skills/half-second"
+uv run --python 3.11 "$skill/scripts/phone_studio.py" fit ~/phone-demo/photo.png ~/phone-demo/placement.json --manual --out ~/phone-demo/fit
 ```
 
 打开输出目录下的 `studio.html`，在「手指遮挡」里沿每根手指轮廓点选并闭合，切回「试合成」核对机边、镜头和指尖，导出 PNG 与参数。空的 `protect` 表示初始无遮挡。改变角度、比例或离轴机身位置后用新参数重新运行 `fit`。
@@ -33,7 +35,8 @@ uv run --python 3.11 scripts/phone_studio.py fit ~/phone-demo/photo.png ~/phone-
 只调整遮挡、亮度和模糊时，可把导出的参数存为 `updated.json`，复用同目录保有 `render.json` 的图层。去掉 `--manual` 后，检测到 Chrome 或 Chromium 时会自动导出合成图。
 
 ```sh
-python3 -B scripts/phone_studio.py compose ~/phone-demo/photo.png ~/phone-demo/updated.json ~/phone-demo/fit/phone.png --manual --out ~/phone-demo/review
+skill="$HOME/.agents/skills/half-second"
+python3 -B "$skill/scripts/phone_studio.py" compose ~/phone-demo/photo.png ~/phone-demo/updated.json ~/phone-demo/fit/phone.png --manual --out ~/phone-demo/review
 ```
 
 ## 按实测点拟合透视
@@ -58,8 +61,9 @@ python3 -B scripts/phone_studio.py compose ~/phone-demo/photo.png ~/phone-demo/u
 ```
 
 ```sh
-uv run --python 3.11 scripts/calibrate.py ~/phone-demo/photo.png ~/phone-demo/measurements.json --out ~/phone-demo/calibration
-python3 -B scripts/scale_check.py --span 800 370 800 670 1536 1024
+skill="$HOME/.agents/skills/half-second"
+uv run --python 3.11 "$skill/scripts/calibrate.py" ~/phone-demo/photo.png ~/phone-demo/measurements.json --out ~/phone-demo/calibration
+python3 -B "$skill/scripts/scale_check.py" --span 800 370 800 670 1536 1024
 ```
 
 查看 `projection.json` 中标记和边缘误差，再把拟合出的 `placement.json` 交给 `fit`。单独运行 `scale_check.py` 只需标准库。`--span` 测两点在画面中的跨度，`--corners` 检查近似正视的长宽比，`--face` 在有实测面部尺寸和两处深度时估算透视放大。运行 `--help` 可查看参数顺序。

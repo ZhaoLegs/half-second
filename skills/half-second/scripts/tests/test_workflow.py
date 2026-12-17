@@ -20,7 +20,7 @@ class WorkflowTest(unittest.TestCase):
         self.project = root / "我的 项目"
         self.project.mkdir()
         self.library = self.project / "提示词"
-        self.skill = root / "用户" / ".agents" / "skills" / "phone-scene-photo"
+        self.skill = root / "用户" / ".agents" / "skills" / "half-second"
         self.script = self.skill / "scripts" / SCRIPT.name
         self.script.parent.mkdir(parents=True)
         (self.skill / "SKILL.md").touch()

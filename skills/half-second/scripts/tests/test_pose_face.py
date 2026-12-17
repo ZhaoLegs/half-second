@@ -16,6 +16,19 @@ spec.loader.exec_module(pose)
 
 
 class PoseFaceTest(unittest.TestCase):
+    def test_renamed_skill_prefers_current_cache_but_reuses_legacy_models(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            current = root / "half-second/mediapipe"
+            legacy = root / "phone-scene-photo/mediapipe"
+            self.assertEqual(pose.default_models(root), current)
+            legacy.mkdir(parents=True)
+            self.assertEqual(pose.default_models(root), current)
+            (legacy / "pose.task").touch()
+            self.assertEqual(pose.default_models(root), legacy)
+            current.mkdir(parents=True)
+            self.assertEqual(pose.default_models(root), current)
+
     def test_model_cache_checked_before_replace_and_reuse(self):
         url = pose.MODEL_INFO["pose"]["url"]
         fake = {"pose": {"url": url, "sha256": hashlib.sha256(b"model").hexdigest()}}

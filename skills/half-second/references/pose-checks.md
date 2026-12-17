@@ -1,6 +1,6 @@
 # 动作与视线复核
 
-从 `skills/phone-scene-photo` 目录执行。文字检查只用 Python 标准库。照片检测可选，单独运行。
+在工作项目根目录执行。下例使用全局安装的半秒，项目安装时把 `$HOME` 换成 `$PWD`。文字检查只用 Python 标准库。照片检测可选，单独运行。
 
 ## 先核对摄影词
 
@@ -27,8 +27,9 @@
 ```
 
 ```sh
-python3 scripts/brief_check.py batch --young-asian --light-materials
-python3 scripts/action_check.py batch --look
+skill="$HOME/.agents/skills/half-second"
+python3 "$skill/scripts/brief_check.py" batch --young-asian --light-materials
+python3 "$skill/scripts/action_check.py" batch --look
 ```
 
 - `brief_check.py` 默认查缺词。简报要求年轻亚洲人物或浅色用材时，分别启用对应选项。
@@ -41,8 +42,9 @@ python3 scripts/action_check.py batch --look
 准备好 uv 和自己的照片。首次使用运行第一行。它只下载 Google MediaPipe 的 [Pose Landmarker Full](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task) 和 [Face Landmarker](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)，校验 SHA-256 后才写入缓存。第二行让 uv 按脚本声明安装 Python 3.11 依赖，并在本地检测。模型未随项目分发。
 
 ```sh
-python3 scripts/pose_face.py --prepare
-uv run --python 3.11 scripts/pose_face.py --sources batch/A1-photo.png --output batch/measurements.json
+skill="$HOME/.agents/skills/half-second"
+python3 "$skill/scripts/pose_face.py" --prepare
+uv run --python 3.11 "$skill/scripts/pose_face.py" --sources batch/A1-photo.png --output batch/measurements.json
 ```
 
 两条命令均可用 `--models 目录` 指定同一缓存。检测时重新校验模型，缺少模型或校验失败时停止。照片不会上传。输出只新建，已有文件请另选名称。用 `--batch batch` 代替 `--sources …` 可读取目录下的 `A*-*.png`。有同伴、倒影或局部入镜时可加 `--review-multi A1`。

@@ -1,5 +1,5 @@
 ---
-name: phone-scene-photo
+name: half-second
 description: "把短文案或参考图变成手机生活方式摄影提示词，规划同系列镜头，检查持机动作、光色与构图，提取姿态关键点，预演三维握姿，按编号返修或导出离线选片页。Use for smartphone lifestyle photography prompts, shot lists, grip review, and targeted edits. 不处理普通手机使用咨询。"
 ---
 
