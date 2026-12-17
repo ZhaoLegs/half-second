@@ -1,17 +1,21 @@
-# 手机场景摄影 · phone-scene-photo
+# 半秒 · Half Second
 
-把一句生活场景写成可直接使用的中文摄影提示词。可以规划一组同风格的镜头，也可以对着成片检查手势、机位和屏幕朝向。
+抓住风经过的半秒。
+
+半秒是一款手机生活摄影 Skill。用一句话描述场景，生成中文摄影提示词、规划系列分镜，或对着成片检查手势、机位和屏幕朝向。
 
 ## 安装到 Codex
 
-[下载最新安装包](https://github.com/ZhaoLegs/phone-scene-photo/releases/latest/download/phone-scene-photo.zip) · [查看版本说明](https://github.com/ZhaoLegs/phone-scene-photo/releases/latest)
+仓库已转为私有。请使用有仓库访问权限的 GitHub 账号下载，或从项目维护者处获取安装包。已安装的用户可以继续用 `$phone-scene-photo` 调用。
+
+[下载最新安装包](https://github.com/ZhaoLegs/half-second/releases/latest/download/phone-scene-photo.zip) · [查看版本说明](https://github.com/ZhaoLegs/half-second/releases/latest)
 
 手动安装时，把 ZIP 解压得到的 `phone-scene-photo` 文件夹放入项目的 `.agents/skills/` 下，确认里面直接包含 `SKILL.md`。
 
-也可以使用命令行。电脑装好 Node.js 和 Git 后，在终端运行下面这行。它通过 [Skills CLI](https://github.com/vercel-labs/skills) 为当前用户安装，多个项目都能调用。
+也可以使用命令行。电脑装好 Node.js 和 Git，确认 Git 能访问本仓库后，在终端运行下面这行。它通过 [Skills CLI](https://github.com/vercel-labs/skills) 为当前用户安装，多个项目都能调用。
 
 ```bash
-npx -y skills add ZhaoLegs/phone-scene-photo -a codex -g -y
+npx -y skills add ZhaoLegs/half-second -a codex -g -y
 ```
 
 只想在当前项目使用时去掉 `-g`。安装后在新对话里输入 `$phone-scene-photo`，接着写你的需求。

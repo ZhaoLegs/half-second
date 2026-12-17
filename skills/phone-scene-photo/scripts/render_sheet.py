@@ -181,8 +181,8 @@ def render(shots):
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>手机场景提示词</title><style>{STYLE}</style></head>
-<body><header><h1>手机场景摄影</h1><p>离线工具　/　{len(groups)} 组 · {len(shots)} 条提示词　<a href="#library">浏览镜头 ↓</a></p></header>
+<title>半秒 · 手机场景提示词</title><style>{STYLE}</style></head>
+<body><header><h1>半秒 · Half Second</h1><p>离线工具　/　{len(groups)} 组 · {len(shots)} 条提示词　<a href="#library">浏览镜头 ↓</a></p></header>
 <main><section class="compose" id="start">
 <div class="studio">
 <div class="editor">

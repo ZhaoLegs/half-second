@@ -162,8 +162,8 @@ def render(manifest, data=None):
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · 镜头对照</title><style>{STYLE}{REVIEW_STYLE if review else ''}{STUDY_STYLE if study else ''}</style></head><body>
-<header><strong>手机场景摄影　／　{title}</strong><span>{len(rows)} 组</span></header>
+<title>半秒 · {title} · 镜头对照</title><style>{STYLE}{REVIEW_STYLE if review else ''}{STUDY_STYLE if study else ''}</style></head><body>
+<header><strong>半秒　／　{title}</strong><span>{len(rows)} 组</span></header>
 <h1>{escape(data["heading"])}</h1><p class="lede">{escape(data["intro"])}</p>{guide}
 <nav>{nav}</nav>{actions}<main>{body}</main>
 <footer>{footer}</footer>
