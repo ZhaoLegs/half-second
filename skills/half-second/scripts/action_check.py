@@ -20,8 +20,8 @@ NEGATIVE = re.compile(r"(?:避免|禁止|不要|没有|无需|不必|不再|不[
 SEQUENCE = re.compile(r"先[^。；;\n]+再|然后|随后|接着又")
 MULTIPLE = re.compile(r"两人|二人|双人|同伴|朋友|同学|另一[个位]人|另一位|同行者|伙伴|配角")
 FINDER = re.compile(r"取景[框器]|相机预览|屏幕预览")
-LANDSCAPE_PHONE = re.compile(r"横机(?!位)|横屏(?:拍摄|取景|开孔|手机)|横[握持拿](?:手机|机身|iPhone)|"
-                             r"手机横[放置拿拍持握屏]|横[放置]的?手机|(?:双手|两手|持机)横[握持拿拍]")
+LANDSCAPE_PHONE = re.compile(r"横机(?!位)|横屏(?:拍摄|取景|开孔|手机)|横[握持拿](?:着|住)?(?:一部)?(?:银色)?\s*(?:手机|机身|iPhone|\d+\s*Pro)|"
+                             r"手机横[放置拿拍持握屏]|横[放置]的?手机|(?:双手|两手|持机)横[握持拿拍]", re.I)
 THREE_LENSES = re.compile(r"三摄|[三3][颗枚](?:黑色|大|圆|后置|主){0,4}镜头")
 TWO_HANDS = re.compile(r"(?:双手|两手|左右手)(?:分别|一起|各自|共同|各|分|轻)?(?:横?[握持拿托举拍]|横屏取景)")
 REACH = re.compile(r"(?:双臂|两臂|手臂|前臂|双手|两手|手机)[^，,。；;\n]{0,10}"
@@ -31,6 +31,10 @@ STAND = r"(?:支架|台架|书挡|桌架|谱架|琴架|挡条|托边)"
 HANDS_FREE = re.compile(r"免手持|(?:手机|机身|机底)(?:独立|自行)?[竖横平]?(?:固定|底部|[放立置靠倚架夹搁落在])"
                         rf"[^，,。；;\n]{{0,8}}{STAND}|{STAND}(?:上|里|托住|承托|夹住|撑住)的?(?:手机|机身|机底)")
 VOICE = re.compile(r"发语音|录语音|唇[边前下]|嘴唇|嘴边")
+SPEAKING = re.compile(r"发语音|录语音|近嘴语音|口述|(?:机底|底端|底边|手机)[^，,。；;\n]{0,8}(?:嘴角|嘴边|嘴唇|唇[边前下])")
+LOW_PHONE = re.compile(r"(?:机底|底端|底边|手机|机身)[^。；;\n]{0,20}(?:相隔一掌|[距离]嘴(?:角)?一掌)|"
+                       r"(?:机底|底端|底边|手机|机身)[^，,。；;\n]{0,8}停在胸前")
+WEIGHT = re.compile(r"托底|托[着住]?(?:手机|机身)?(?:下角|短边|一端|底角|底边)|承重|撑住|分托")
 TO_CAMERA = re.compile(r"(?<![不没未别勿非])(?:直视|看向|望向|看着|回望|看)(?:摄影师|摄影镜头|观众|镜头)(?!里|内|中|前的|后的)")
 GRIP = r"(?:持机|握机|[斜竖横]?[握持拿托举][着住]?(?:一部)?(?:银色)?\s*(?:手机|机身|iPhone))"
 BUSY = (r"(?:撑(?:住|着|在)?(?:地|坐|身后|身体|桌|座椅|台阶)|托[腮颏]|扶[着住]?(?:帽|栏杆|扶手)|"
@@ -140,6 +144,34 @@ def review(shot):
                 notes.append("口述时屏幕向上却带了机背特写。若机位只见薄边，移除机背附件与三摄细节，按实际可见面记录")
             elif expected in FACES and side in FACES and side != expected:
                 notes.append(f"附件 {name} 展示{FACES[side]}，本镜拍{FACES[expected]}，请换同面参考或用文字描述")
+    # 分镜可以说明手机在支架上，但手持时的承重和距离要在实发词里落实。
+    scene = NEGATIVE.sub("", roles) + "。" + positive
+    if shot.get("capture") != "edit" and not HANDS_FREE.search(scene):
+        if SPEAKING.search(positive) and LOW_PHONE.search(positive) and "免提" not in scene:
+            notes.append("近嘴语音的机底可能偏低。先屈肘抬到嘴角附近，给唇线留缝，避免低头凑手机。")
+        if (LANDSCAPE_PHONE.search(positive) and TWO_HANDS.search(scene)
+                and re.search("跟拍|追拍|取景", positive) and not WEIGHT.search(positive)):
+            notes.append("横拍只写了握法，补清哪端承重、哪指操作，避开镜组和闪光灯。")
+    return notes
+
+
+def light_and_grip(scene, hands_free):
+    """只给与场景相关的目检提示，不能据此判定照片有问题。"""
+    notes = []
+    if re.search("窗光|舷窗|[侧车船]窗|窗边|窗前|窗框|窗旁", scene):
+        notes.append("缩小看窗框有没有抢过近眼。放大查额颊亮面在哪里收住，耳侧暗面是否有层次，指节和机身边缘是否同向接光。")
+    prop = re.search("冰棒|冰棍|水杯|咖啡杯|花束", scene)
+    if prop:
+        notes.append(f"遮住{prop.group()}看动作。若颜色或锐度抢过表情，让它退到边缘、略虚或出画。")
+    if re.search("泳池|池畔|池边", scene):
+        notes.append("看水纹、池沿与椅背线有没有切过手腕和脸。给发顶、两肘和承重边留出空间。")
+    if hands_free:
+        return notes
+    if (LANDSCAPE_PHONE.search(scene) and TWO_HANDS.search(scene)
+            and not re.search("看(?:横屏)?(?:视频|电影|直播)|刷剧|追剧|玩游戏", scene)):
+        notes.append("从取景目标沿后摄查到视线、肩和肘。两手分托，食指错落。放大看指尖是否遮住闪光灯或镜圈，指缘有无异常色斑。")
+    if SPEAKING.search(scene) and "免提" not in scene:
+        notes.append("开口时机底朝嘴角、留一小段空气，手腕顺接前臂。底边被挡就标待核，别从机背推断孔位。")
     return notes
 
 
@@ -155,10 +187,11 @@ def viewing_notes(shot):
     notes = []
     scene = NEGATIVE.sub("", "。".join((owner, support, moment, text)))
     hands_free = HANDS_FREE.search(scene)
+    extra = light_and_grip(scene, hands_free)
     if not edge and not any(clean(plan.get(key)) for key in FIELDS):
-        # 只写摄影词时也能识别双手横拍和支架，普通旧镜头不增加提示。
+        # 只写摄影词时也保留能直接判断的场景提示。
         if not hands_free and not LANDSCAPE_PHONE.search(scene):
-            return []
+            return extra
         face = clean(shot.get("visible_face"))
     if hands_free:
         notes.append("确认机底托边或夹具的支点和接触影。双手各有去处，检查是否多出一只扶手机的手。")
@@ -169,7 +202,7 @@ def viewing_notes(shot):
             notes.append("侧拍口述，查唇前距离、机底与托机手。玻璃朝上时镜头凸起应在下方，遮挡处不猜孔位。")
         if clean(shot.get("inspect")):
             notes.append(clean(shot["inspect"]))
-        return notes
+        return notes + extra
     if moment:
         notes.append("遮住界面，核对能否认出「" + moment + "」")
     if owner and support:
@@ -202,14 +235,14 @@ def viewing_notes(shot):
     if clean(shot.get("inspect")):
         notes.append(clean(shot.get("inspect")))
     elif hands_free:
-        return notes
+        return notes + extra
     elif FINDER.search(gaze) and face == "front":
         notes.append("查人物有没有回头亮屏，拇指根能否接回持机手，目标是否完整，预览是否同向。")
     elif MULTIPLE.search(gaze) and re.search("同一|共看|一起", gaze):
         notes.append("分开看两人的眼神和笑意。机顶与下巴留缝，托机的肘只连回一个人。")
     elif re.search("开口|唇下|发语音|轻声问", moment) and face == "front":
         notes.append("看机底与唇线之间的空气、侧视玻璃宽度和肘下留白。抬肘时手腕顺接前臂。")
-    return notes
+    return notes + extra
 
 
 def main():

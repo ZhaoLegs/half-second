@@ -1,6 +1,8 @@
 """标定与文件安全回归测试。在独立 bpy 环境里还会验证实际相机投影。"""
 from importlib.util import find_spec
+import io
 import json
+import math
 from pathlib import Path
 import struct
 import sys
@@ -82,6 +84,48 @@ class PhoneStudioTests(unittest.TestCase):
         self.assertTrue(studio.screen_visible(dict(cfg, rotation=[0, 90, 90])))
         self.assertFalse(studio.screen_visible(config(rotation=[0, 0, -90])))
         self.assertTrue(studio.screen_visible(config(rotation=[0, 180, 0])))
+
+    def test_reflections_cli_is_read_only_and_tracks_model_rotation(self):
+        with tempfile.TemporaryDirectory() as d:
+            photo, settings = Path(d)/"photo.png", Path(d)/"placement.json"
+            photo.write_bytes(header())
+            studio.save_json(settings, config())  # 正交，机顶朝右
+            before = {p: p.read_bytes() for p in Path(d).iterdir()}
+            cmd = ["studio", "reflections", str(photo), str(settings)]
+            with patch.object(sys, "path", [str(scripts), *sys.path]), \
+                    patch.object(sys, "argv", cmd), patch.object(sys, "stdout", io.StringIO()) as log:
+                studio.main()
+            self.assertEqual(before, {p: p.read_bytes() for p in Path(d).iterdir()})
+            probes = json.loads(log.getvalue())["probes"]
+            self.assertNotIn("screen", probes)
+            for i, (x, y) in enumerate(studio.phone_model.LENSES, 1):
+                self.assertEqual(probes[f"lens{i}"]["xyz_mm"][:2], [y, -x])
+            self.assertGreater(probes["top_edge"]["xyz_mm"][0], 150)
+
+    def test_reflections_off_axis_front_and_limits(self):
+        cfg = studio.validate(config(distance=600, principal=[360, 480], rotation=[0, 180, 0]),
+                              header())
+        probes = studio.reflections(cfg, 210)["probes"]
+        self.assertNotIn("lens1", probes)
+        self.assertNotIn("back", probes)
+        x, y, z = probes["screen"]["xyz_mm"]
+        self.assertLess(x, 0)
+        self.assertGreater(y, 0)
+        self.assertAlmostEqual(math.hypot(x, y, z), 210, delta=.01)
+        for r in (89, 3001, float("nan")):
+            with self.assertRaises(ValueError):
+                studio.reflections(cfg, r)
+
+    def test_nearest_reflection_card_masks_farther_cards(self):
+        cfg = studio.validate(config(rotation=[0, 0, 0], cards=[
+            [0, 0, 240, 50, 150, 4, 4, 4],
+            [0, 0, 140, 50, 150, .1, .1, .1],
+            [0, 0, -120, 200, 200, 2, 2, 2],
+            [0, 0, 100, 30, 150, 2, 2, 2],
+        ]), header())
+        probes = studio.reflections(cfg)["probes"]
+        self.assertEqual(probes["back"]["cards_near_first"], [4, 2, 1])
+        self.assertEqual(probes["lens1"]["cards_near_first"], [2, 1])
 
     def test_off_axis_layer_requires_matching_camera(self):
         with tempfile.TemporaryDirectory() as d:

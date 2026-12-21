@@ -205,6 +205,50 @@ class ActionCheckTest(unittest.TestCase):
         self.assertIn("接触影", notes)
         self.assertNotIn("唇线", notes)
 
+    def test_window_and_secondary_objects_are_visual_checks_only(self):
+        shot = {"prompt": "池边有椅背", "render": "舷窗旁发语音，冰棒略虚。"}
+        self.assertEqual(len(self.report(shot).splitlines()), 1)
+        notes = self.report(shot, look=True)
+        for cue in ("近眼", "耳侧暗面", "指节", "遮住冰棒", "机底朝嘴角"):
+            self.assertIn(cue, notes)
+        self.assertNotIn("椅背线", notes)
+        notes = self.report({"prompt": "泳池旁，女孩拿着水杯。避免拍到窗框。"}, look=True)
+        self.assertIn("椅背线", notes)
+        self.assertIn("遮住水杯", notes)
+        self.assertNotIn("耳侧暗面", notes)
+
+    def test_low_voice_cue_follows_the_phone_and_not_another_object(self):
+        shot = {"visible_face": "edge", "render": "发语音，底端向嘴角略倾，相隔一掌。"}
+        notes = self.report(shot, look=True)
+        for cue in ("可能偏低", "机底朝嘴角", "侧拍口述"):
+            self.assertIn(cue, notes)
+        for text in ("发语音，机底靠近嘴角，冰棒停在胸前。", "她发语音，避免手机停在胸前。",
+                     "手机停在胸前，她看着屏幕，嘴唇微张。", "免提发语音，手机停在胸前。"):
+            with self.subTest(text=text):
+                self.assertNotIn("可能偏低", self.report({"render": text}))
+        notes = self.report({"render": "窗边发语音，手机放在支架上，机底停在胸前。"}, look=True)
+        self.assertIn("耳侧暗面", notes)
+        self.assertNotIn("可能偏低", notes)
+        self.assertNotIn("机底朝嘴角", notes)
+
+    def test_landscape_grip_needs_support_in_actual_prompt(self):
+        shot = {"capture": "fresh", "base": "底片.png", "visible_face": "back",
+                "render": "双手横握一部银色手机跟拍，机背可见。"}
+        notes = self.report(shot, look=True)
+        for cue in ("哪端承重", "闪光灯", "指缘", "上臂与前臂的投影"):
+            self.assertIn(cue, notes)
+        self.assertNotIn("哪端承重", self.report(dict(shot, capture="edit")))
+        self.assertNotIn("哪端承重", self.report(dict(shot, capture="edit", base="")))
+        supported = self.report(dict(shot, render=shot["render"] + "左手托住机身下角。"), look=True)
+        self.assertNotIn("哪端承重", supported)
+        self.assertIn("闪光灯", supported)
+        for text in ("单手横持手机跟拍", "双手竖握手机取景，横构图", "避免双手横握手机追拍", "双手横握手机看视频",
+                     "手机横置在支架上取景，双手托着水杯"):
+            with self.subTest(text=text):
+                notes = self.report({"render": text}, look=True)
+                self.assertNotIn("哪端承重", notes)
+                self.assertNotIn("闪光灯", notes)
+
     def test_horizontal_phone_not_horizontal_picture(self):
         plan = dict(PLAN, owner="两手分持横机左右短边", gaze="取景框", moment="右拇指搭快门")
         notes = self.report({"action_plan": plan, "prompt": "中景，右肩后方平视。"}, look=True)

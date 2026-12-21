@@ -163,6 +163,73 @@ def screen_visible(cfg):
     return nz * cfg["distance"] - (nx * dx + ny * dy) / cfg["scale"] < -phone_model.THICKNESS / 2
 
 
+def reflection_cards(point, ray, cards):
+    """理想镜面射线穿过的反光板序号，从近到远，由 1 起算。"""
+    hits = []
+    for i, card in enumerate(cards, 1):
+        x, y, z, width, height = card[:5]
+        # 每块板的法线指向机身原点，且反射起点始终在板的内侧。
+        denom = sum(a*b for a, b in zip(card[:3], ray))
+        if denom <= 1e-9:
+            continue
+        t = sum(a*(a-b) for a, b in zip(card[:3], point)) / denom
+        dx, dy, dz = (p + t*r - c for p, r, c in zip(point, ray, card[:3]))
+        # 对应 render 的 to_track_quat('Z', 'Y')。局部 X 在水平面内。
+        u = (y*dx - x*dy) / math.hypot(x, y) if x or y else dx
+        if abs(u) <= width/2 and dx*dx + dy*dy + dz*dz - u*u <= (height/2)**2:
+            hits.append((t, i))
+    return [index for _, index in sorted(hits)]
+
+
+def reflections(cfg, radius=180):
+    """只读布光提示。返回朝向相机的采样面在指定球面上的反射落点，单位毫米。"""
+    if not 90 <= radius <= 3000:
+        raise ValueError("反射半径应在 90 至 3000 毫米之间")
+    ax, ay, az = map(math.radians, cfg["rotation"])
+    cx, cy, cz = map(math.cos, (ax, ay, az))
+    sx, sy, sz = map(math.sin, (ax, ay, az))
+
+    def world(x, y, z):
+        # 同 fit，依次绕 Y、X、Z 旋转。
+        x, z = cy*x + sy*z, cy*z - sy*x
+        y, z = cx*y - sx*z, cx*z + sx*y
+        return cz*x - sz*y, sz*x + cz*y, z
+
+    dx, dy = frame_shift(cfg)
+    eye = (-dx/cfg["scale"], -dy/cfg["scale"], cfg["distance"])
+    probes = {}
+
+    def sample(name, xyz, normal):
+        p, n = world(*xyz), world(*normal)
+        v = [a-b for a, b in zip(eye, p)] if eye[2] else [0, 0, 1]
+        distance = math.hypot(*v)
+        cosine = sum(a*b for a, b in zip(v, n)) / distance
+        if cosine <= 1e-6:
+            return
+        ray = [2*cosine*a - b/distance for a, b in zip(n, v)]
+        dot = sum(a*b for a, b in zip(p, ray))
+        t = math.sqrt(dot*dot + radius**2 - sum(a*a for a in p)) - dot
+        probes[name] = {
+            "xyz_mm": [round(a+t*b, 2) for a, b in zip(p, ray)],
+            "cards_near_first": reflection_cards(p, ray, cfg.get("cards", [])),
+        }
+
+    for i, (x, y) in enumerate(phone_model.LENSES, 1):
+        sample(f"lens{i}", (x, y, phone_model.LENS_Z), (0, 0, 1))
+    sample("plateau", (12, 51, phone_model.PLATEAU_Z), (0, 0, 1))
+    sample("back", (0, 0, phone_model.THICKNESS/2), (0, 0, 1))
+    sample("screen", (0, 0, -phone_model.THICKNESS/2), (0, 0, -1))
+    # 中框直段和朝镜头一面的约 45° 倒角，位置取自 Chassis 轮廓。
+    k = math.sqrt(.5)
+    front = screen_visible(cfg)
+    inset, z, nz = (.41, -3.58, -k) if front else (2.4*(1-k), 1.923+2.4*k, k)
+    for name, x, y in (("left", -1, 0), ("right", 1, 0), ("top", 0, 1), ("bottom", 0, -1)):
+        half = (phone_model.WIDTH if x else phone_model.HEIGHT)/2
+        sample(name+"_side", (x*half, y*half, 1), (x, y, 0))  # 避开底部接口
+        sample(name+"_edge", (x*(half-inset), y*(half-inset), z), (x*k, y*k, nz))
+    return {"radius_mm": radius, "probes": probes}
+
+
 def reuse_layer(path, cfg):
     layer = path.read_bytes()
     w, h = size(layer)
@@ -350,6 +417,10 @@ def browser():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    guide = sub.add_parser("reflections", help="只读估算反光板落点和已有板的前后顺序")
+    guide.add_argument("photo", type=Path)
+    guide.add_argument("config", type=Path)
+    guide.add_argument("--radius", type=float, default=180, help="反光板中心离机身原点的距离，毫米")
     for mode in ("model", "grip", "fit", "compose"):
         cli = sub.add_parser(mode)
         cli.add_argument("--out", type=Path, required=True, help="新目录")
@@ -370,6 +441,10 @@ def main():
             cli.add_argument("layer", type=Path, help="按同一相机导出的正方形透明 PNG")
     args = parser.parse_args()
     try:
+        if args.command == "reflections":
+            cfg = validate(json.loads(args.config.read_text(encoding="utf-8")), args.photo.read_bytes())
+            print(json.dumps(reflections(cfg, args.radius), ensure_ascii=False, indent=2))
+            return
         out = args.out.absolute()
         if not 1 <= getattr(args, "samples", 1) <= 1024:
             raise ValueError("samples 范围 1 到 1024")

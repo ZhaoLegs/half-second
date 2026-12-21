@@ -6,6 +6,8 @@ from html import escape
 import json
 from pathlib import Path
 
+import quality
+
 
 MASTER = Path(__file__).resolve().parent.parent / "references" / "master-prompt.txt"
 PALETTES = MASTER.with_name("palettes.json")
@@ -46,6 +48,12 @@ def load_shots(source):
 def batch_with_notes(source):
     """Keep proposed revisions next to the original shot, never in its prompt field."""
     shots = load_shots(source)
+    # 只展示当前图经摘要核对的场景验收，避免换图后沿用旧结论。
+    reviews = {}
+    if source.name == "镜头.json" and source.with_name(quality.MANIFEST).is_file():
+        reviews, _ = quality.assess(source.parent)
+    for shot in shots:
+        shot["scene_result"] = quality.describe_scene(reviews.get(shot["id"], {}).get("current", {}))
     manifest = source.with_name("评片.json")
     if source.name == "镜头.json" and manifest.is_file():
         notes = json.loads(manifest.read_text(encoding="utf-8-sig"))
@@ -103,6 +111,8 @@ def article(shot, index):
     if shot.get("grip_review") and not badge:
         style_button = ""
         note = f'<p class="pick-note">握姿反例 · {escape(shot["grip_review"])}</p>'
+    if shot.get("scene_result"):
+        note += f'<p class="scene-result">{escape(shot["scene_result"])}</p>'
     # 新拍后拟合机身的 base 是本镜底片。旧记录没有 capture，仍按原来的 base 判断。
     edited = shot.get("base") and shot.get("capture") != "fresh"
     original = ""

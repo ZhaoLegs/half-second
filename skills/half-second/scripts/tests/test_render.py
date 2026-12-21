@@ -104,6 +104,10 @@ class RenderTest(unittest.TestCase):
         exercise = """
             route='random'; mode.value='photo';
             const fresh=instruction();
+            inputs.random.value='随机三张，不要广告感，像朋友随手拍';
+            const candid=instruction();
+            route='written'; inputs.written.value='雨天公交站，平视自然抓拍';
+            const documentary=instruction();
             route='written'; inputs.written.value='在琴房练习';
             const fieldsBySelector={'.pick.composition':{}, '.prompt':{textContent:'旧动作全文'},
                 'h2':{textContent:'示例'}, '.row b':{textContent:'A'}, 'h3':{textContent:'局部'}};
@@ -116,12 +120,25 @@ class RenderTest(unittest.TestCase):
             const edit=text=>{inputs.revise.value=text; return instruction()};
             console.log(JSON.stringify([fresh, styled, colored, edit('胳膊比例不对'), edit('前臂太长'),
                 edit('保留前臂比例，改成竖靠谱架语音对话'), edit('人物质感还是欠缺一些'),
-                edit('不要那么多的痘印'), edit('保留人物质感，只去汗'), edit('手机质感不够')]));
+                edit('不要那么多的痘印'), edit('保留人物质感，只去汗'), edit('手机质感不够'),
+                ['增加这种广告感或者这种大片感呀','原片不够大片','缺少广告大片的视觉冲击力'].map(edit),
+                ['保留广告感，只去汗','不要大片感','把广告牌拿掉','一大片树叶挡住了脸','广告感太强','只改左手拇指'].map(edit),
+                candid, documentary]));
         """
         result = subprocess.run(["node", "-e", mock + js + exercise, master],
                                 text=True, capture_output=True, check=True)
-        fresh, styled, colored, arm, forearm, stand, portrait, skin, sweat, device = json.loads(result.stdout)
+        fresh, styled, colored, arm, forearm, stand, portrait, skin, sweat, device, ad_edits, other_edits, candid, documentary = json.loads(result.stdout)
+        for change in ad_edits:
+            self.assertEqual(change.count('· 广告取景。'), 1)
+            self.assertNotIn('· 人物质感。', change)
+        self.assertIn("朋友随手拍", candid)
+        self.assertIn("平视自然抓拍", documentary)
+        self.assertIn("只改左手拇指", other_edits[-1])
+        self.assertIn("请基于对应原图返修", other_edits[-1])
+        for change in [*other_edits, candid, documentary]:
+            self.assertNotIn('· 广告取景。', change)
         for prompt in (fresh, styled, colored):
+            self.assertEqual(prompt.count('· 广告取景。'), 1)
             self.assertIn("从零生成", prompt)
             self.assertIn("不把旧作、样片或同组前一张作为编辑底图", prompt)
             self.assertNotIn("请基于对应原图返修", prompt)
@@ -142,9 +159,38 @@ class RenderTest(unittest.TestCase):
         self.assertIn("· 人物质感。", skin)
         self.assertNotIn("· 人物状态。", skin)
         self.assertIn("· 干爽。", sweat)
+        self.assertIn("· 机身质感。", device)
+        for targeted in (portrait, skin, sweat):
+            self.assertNotIn("· 机身质感。", targeted)
         for targeted in (sweat, device):
             self.assertNotIn("· 人物质感。", targeted)
             self.assertNotIn("· 人物状态。", targeted)
+
+    def test_current_scene_review_is_escaped_and_tied_to_image(self):
+        image = self.new / "shot.png"
+        image.write_bytes(b"sample")
+        self.save(self.new / "镜头.json", [dict(self.shot, image=image.name)])
+        self.save(self.new / "批次.json", {"require_scene_review": True, "require_texture_review": True})
+        self.run_tool("quality.py", ".", "--init", "--first")
+        path = self.new / "验收.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        scene = data["rows"]["A"]["first"]["scene_review"]
+        scene["ad_impact"] = {"status": "通过", "note": "轮廓落在<蓝天>里。"}
+        scene["skin_response"] = {"status": "通过", "note": "眼下短影衬出<颧面>起伏。"}
+        self.save(path, data)
+        self.run_tool("render_sheet.py", "镜头.json", "镜头.html")
+        text = self.page("镜头.html", 1)
+        self.assertIn("广告视觉冲击力通过 轮廓落在&lt;蓝天&gt;里。", text)
+        self.assertIn("人物质感通过 眼下短影衬出&lt;颧面&gt;起伏。", text)
+        self.assertIn("机身质感待核", text)
+        self.assertIn("面部受光待核", text)
+        del scene["ad_impact"]
+        self.save(path, data)
+        self.run_tool("render_sheet.py", "镜头.json", "镜头.html")
+        self.assertIn("广告视觉冲击力待核", self.page("镜头.html", 1))
+        image.write_bytes(b"replacement")
+        self.run_tool("render_sheet.py", "镜头.json", "镜头.html")
+        self.assertNotIn('class="scene-result"', self.page("镜头.html", 1))
 
     def test_review_and_comparison(self):
         # The exporters embed bytes, no image decoder or published samples needed.

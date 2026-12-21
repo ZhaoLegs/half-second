@@ -9,7 +9,7 @@ const inputs = {written:$('brief'), random:$('direction'), revise:$('change')};
 const output = {written:'text',random:'photo',revise:'text',series:'text'};
 const preferences={written:{count:'1'},random:{count:'3'}};
 let local;
-const presetText=n=>'夏日街头，'+(n===4?'四个场景各一人，人物与动作各有不同':'每个场景一人')+'，手机自然出镜。自由选择简洁有辨识度的室内外场地，用自然光和人物动作拍出电影剧照感。';
+const presetText=n=>'夏日街头，'+(n===4?'四个场景各一人，人物与动作各有不同':'每个场景一人')+'，手机自然出镜。自由选择简洁有辨识度的室内外场地，让一处现场变化牵动光线、表情和动作，缩成小图也看得清人物怎样用手机。';
 let route='written', styleShot, cue, shown, timer, preset='', lastSource, lastPhoto=photos[0];
 const edits=new Map();
 const task = () => route==='written' && series.checked ? 'series' : route;
@@ -50,7 +50,10 @@ function styleCue(a) {
 const master=$('master').textContent;
 const rules=master.split(/\r?\n/);
 const modelRule=rules.find(line=>line.startsWith('· 生图模型。'));
-const creativeBrief=rules.filter(line=>line!==modelRule).join('\n');
+const adRule=rules.find(line=>line.startsWith('· 广告取景。'));
+function wantsCandid(text) {
+  return /(?:不要|不用|不想要|别|去掉|减少|减弱|弱化|降低|淡化|去除|太像)[^，。\n]{0,6}(?:广告(?!牌)|大片)|(?:广告感|大片感)(?:太|过于|有点)强|(?:自然|日常|纪实|平视|只要|改成|换成|纯)(?:随手拍|随拍|纪实|抓拍)|朋友随手拍/.test(text);
+}
 function appendReferences(parts) {
   if (styleShot) parts.push(styleCue(styleShot));
   if (cue) parts.push('采用以下穿搭配色，按本次动作调整机位。',cue.textContent);
@@ -61,9 +64,13 @@ function revisionRules(change) {
   const clauses=change.split(/[，,。；;\n]/).filter(s=>!/^\s*(保留|别改|不要改|不改)|不动|不变|保持原样/.test(s));
   const edits=clauses.join('\n');
   const topics=[];
+  if (clauses.some(s=>!wantsCandid(s) && /广告感|广告大片|大片感|视觉冲击力|更像广告|(?:不够|更有|更像|拍成|拍出|像)大片/.test(s))) {
+    topics.push('广告取景');
+  }
   if (/汗|干爽/.test(edits)) topics.push('干爽');
   const portrait = /(?:人物|人像|模特)(?:的)?质感/.test(edits);
   if (portrait || /(?:皮肤|脸部|面部)(?:的)?质感|肤质|肤理|磨皮|痘印|毛孔/.test(edits)) topics.push('人物质感');
+  if (/(?:手机|机身|机背|镜片|镜圈|银边|边框|相机台).{0,5}(?:质感|材质|反光|反射|光泽|灰暗|太灰|死黑|塑料感)/.test(edits)) topics.push('机身质感');
   if (portrait) topics.push('人物状态');
   // 尺寸描述要修饰手本身，不能把“手机太大”“笨重的手表”当成手型反馈。
   const handEdits=edits.replace(/手(?:表|环|链|套|提包|袋)/g,'…').replace(/[ \t]/g,'');
@@ -92,7 +99,7 @@ function revisionRules(change) {
     ...rules.filter(line=>topics.some(topic=>line.startsWith('· '+topic+'。')))];
 }
 function instruction() {
-  const n=total(), text=value(), parts=[creativeBrief];
+  const n=total(), text=value();
   if (route==='revise') {
     const a=current();
     const target=a===local?'本地底图 '+a.dataset.file:label(a)+(a.dataset.file?'　底图文件 '+a.dataset.file:'');
@@ -105,6 +112,8 @@ function instruction() {
       '以本次修改为先。除指定改动及相关的反光、投影和接触关系，保留其余设定。保留原画幅'+(a.dataset.ratio?' '+a.dataset.ratio:'')+'。',
       send?'请基于对应原图返修，只出一张独立照片。找不到对应原图时先索要底图。出图后附一条独立重拍词，另列需原图的实际编辑指令，各用一个可复制代码块。':'本次只改词，不生成图片。给一条改完即可单独使用的完整摄影提示词。'].join('\n');
   }
+  const skipAd=wantsCandid(text);
+  const parts=[rules.filter(line=>line!==modelRule && !(skipAd && line===adRule)).join('\n')];
   if (route==='written'&&!text) {
     parts[0]=master;
     appendReferences(parts);

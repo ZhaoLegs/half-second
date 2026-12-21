@@ -15,6 +15,9 @@ REVIEWS = {
     "tone": ("色调", REQUIRED_STATES),
     "stubble": ("胡茬", STATES),
 }
+SCENE_BASE = {"use": "手机用途", "support": "身体支点", "face_light": "面部受光"}
+TEXTURE_REVIEWS = {"skin_response": "人物质感", "phone_finish": "机身质感"}
+SCENE_REVIEWS = {**SCENE_BASE, "ad_impact": "广告视觉冲击力", **TEXTURE_REVIEWS}
 MANIFEST = "验收.json"
 MANIFEST_VERSION = 2
 
@@ -26,8 +29,10 @@ def read(path):
 def exclusions(folder):
     """按照片内容匹配后续反馈，保留历史判定，不把同编号的新照片误作反例。"""
     path = folder.resolve().parent / "参考限制.json"
-    if not path.is_file():
-        return {}
+    return read_exclusions(path) if path.is_file() else {}
+
+
+def read_exclusions(path):
     entries = read(path)
     if not isinstance(entries, dict):
         raise ValueError("参考限制.json 需要按图片摘要登记")
@@ -48,8 +53,17 @@ def photo(folder, name):
     return path
 
 
-def empty_reviews():
-    return {field: {"status": "待核", "note": ""} for field in REVIEWS}
+def empty_reviews(fields=REVIEWS):
+    return {field: {"status": "待核", "note": ""} for field in fields}
+
+
+def scene_fields(require_scene_review, require_ad_impact, require_texture_review=False):
+    fields = SCENE_BASE.copy() if require_scene_review else {}
+    if require_ad_impact:
+        fields["ad_impact"] = SCENE_REVIEWS["ad_impact"]
+    if require_texture_review:
+        fields.update(TEXTURE_REVIEWS)
+    return fields
 
 
 def template(folder, name):
@@ -61,12 +75,16 @@ def template(folder, name):
             "skin": "", "note": "", "fix": ""}
 
 
-def initialize(folder, shots, revision, first, originals):
+def initialize(folder, shots, revision, first, originals, *, require_scene_review=False,
+               require_ad_impact=None, require_texture_review=False):
     """首轮须显式指认。已编辑的镜头只有另存首稿才能进首轮统计。"""
     if revision and (first or originals):
         raise ValueError("返修批次只记当前版，请在原批次登记首轮")
     if originals.keys() - shots.keys():
         raise ValueError("首稿编号在镜头清单中不存在")
+    if require_ad_impact is None:
+        require_ad_impact = require_scene_review
+    fields = scene_fields(require_scene_review, require_ad_impact, require_texture_review)
     rows = {}
     for key, shot in shots.items():
         rows[key] = row = {}
@@ -80,6 +98,9 @@ def initialize(folder, shots, revision, first, originals):
             row["first"] = template(folder, image)
         if image and row.get("first", {}).get("image") != image:
             row["current"] = template(folder, image)
+        if fields:
+            for entry in row.values():
+                entry["scene_review"] = empty_reviews(fields)
         if "first" in row and image:
             same = row["first"]["sha256"] == row.get("current", row["first"])["sha256"]
             if same and edited:
@@ -88,8 +109,14 @@ def initialize(folder, shots, revision, first, originals):
                 raise ValueError(f"{key} 首稿与当前版内容相同，请只登记一份")
     if not any(rows.values()):
         raise ValueError("本批没有可验收的成片")
+    manifest = {"version": MANIFEST_VERSION, "rows": rows}
+    if require_ad_impact:
+        # 保留新清单的验收要求，逐镜漏填时也能和旧版三项清单区分。
+        manifest["require_ad_impact"] = True
+    if require_texture_review:
+        manifest["require_texture_review"] = True
     with (folder / MANIFEST).open("x", encoding="utf-8") as f:
-        json.dump({"version": MANIFEST_VERSION, "rows": rows}, f, ensure_ascii=False, indent=2)
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
         f.write("\n")
 
 
@@ -98,8 +125,8 @@ def pending(reason):
             **empty_reviews(), "skin": "", "fix": ""}
 
 
-def check_review(name, field, review):
-    label, states = REVIEWS[field]
+def check_review(name, field, review, *, rule=None):
+    label, states = rule or REVIEWS[field]
     if not isinstance(review, dict) or review.get("status") not in states:
         raise ValueError(f"{name} 请在 {field}.status 中选择{'、'.join(states)}")
     status, note = review["status"], review.get("note")
@@ -108,7 +135,8 @@ def check_review(name, field, review):
     return {"status": status, "note": note.strip()}
 
 
-def evaluate(folder, entry, *, version=1):
+def evaluate(folder, entry, *, version=1, require_scene_review=False, require_ad_impact=None,
+             require_texture_review=False):
     if not entry:
         return pending("未登记原片")
     if not isinstance(entry, dict):
@@ -144,6 +172,22 @@ def evaluate(folder, entry, *, version=1):
             raise ValueError(f"{path.name} 缺少{label}核对项 {field}")
         result[field] = check_review(path.name, field, entry[field])
         applicable.add(result[field]["status"])
+    # 兼容无开关的历史清单，仅在已登记第四项时核对它。缺项留待核，不改写记录。
+    scene = result.pop("scene_review", {})
+    if require_ad_impact is None:
+        require_ad_impact = require_scene_review and isinstance(scene, dict) and "ad_impact" in scene
+    fields = scene_fields(require_scene_review, require_ad_impact, require_texture_review)
+    if fields:
+        if not isinstance(scene, dict):
+            raise ValueError(f"{path.name} 的 scene_review 须为对象")
+        reviews = empty_reviews(fields)
+        for field, label in fields.items():
+            if field in scene:
+                states = STATES if field in TEXTURE_REVIEWS else REQUIRED_STATES
+                reviews[field] = check_review(path.name, f"scene_review.{field}", scene[field],
+                                              rule=(label, states))
+            applicable.add(reviews[field]["status"])
+        result["scene_review"] = reviews
     if "需修" in applicable and not fix.strip():
         raise ValueError(f"{path.name} 缺少针对问题的返修词")
     status = "需修" if "需修" in applicable else "待核" if "待核" in applicable else "通过"
@@ -255,6 +299,13 @@ def assess(folder, *, init=False, first=False, originals=None, require_hardware=
     if len(shots) != len(records):
         raise ValueError("同批镜头编号不能重复")
     meta = read(folder / "批次.json") if (folder / "批次.json").is_file() else {}
+    require_scene_review = meta.get("require_scene_review", False)
+    if not isinstance(require_scene_review, bool):
+        raise ValueError("批次.json 的 require_scene_review 只能为 true 或 false")
+    review_flags = ("require_ad_impact", "require_texture_review")
+    for flag in review_flags:
+        if flag in meta and not isinstance(meta[flag], bool):
+            raise ValueError(f"批次.json 的 {flag} 只能为 true 或 false")
     # 即使漏填开关，半秒批次与声明了设备的镜头也必须核验。旧版无设备信息的统计保持原口径。
     require_hardware = (require_hardware or meta.get("require_hardware") is True
                         or meta.get("profile") == "half-second")
@@ -263,11 +314,19 @@ def assess(folder, *, init=False, first=False, originals=None, require_hardware=
                     or folder.name.endswith("重拍") or (separator and suffix.isdecimal() and int(suffix) > 1))
     projection_notes = arm_notes(folder)
     if init:
-        initialize(folder, shots, revision, first, originals or {})
+        initialize(folder, shots, revision, first, originals or {}, require_scene_review=require_scene_review,
+                   require_ad_impact=meta.get("require_ad_impact"),
+                   require_texture_review=meta.get("require_texture_review", False))
     data = read(folder / MANIFEST)
     rows = data.get("rows") if isinstance(data, dict) else None
     if not isinstance(rows, dict) or rows.keys() - shots.keys():
         raise ValueError("验收清单中存在未知镜头或缺少 rows")
+    review_options = {"require_scene_review": require_scene_review}
+    for flag in review_flags:
+        if flag in data and not isinstance(data[flag], bool):
+            raise ValueError(f"{MANIFEST} 的 {flag} 只能为 true 或 false")
+        if flag in meta or flag in data:
+            review_options[flag] = meta.get(flag, data.get(flag))
     version = data.get("version", 1)
     excluded = exclusions(folder)
     if type(version) is not int or version not in (1, MANIFEST_VERSION):
@@ -279,14 +338,14 @@ def assess(folder, *, init=False, first=False, originals=None, require_hardware=
             raise ValueError(f"{key} 请分别记录 first 和 current")
         if revision and "first" in row:
             raise ValueError(f"{key} 返修批次不能重复统计首轮")
-        initial = evaluate(folder, row.get("first"), version=version) if not revision else None
+        initial = None if revision else evaluate(folder, row.get("first"), version=version, **review_options)
         current = row.get("current")
         if initial and initial.get("sha256") and isinstance(current, dict) and initial["sha256"] == current.get("sha256"):
             raise ValueError(f"{key} 同一张图只能登记一次")
         if not shot.get("image"):
             latest = pending("尚未出图")
         elif current and isinstance(current, dict) and current.get("image") == shot["image"]:
-            latest = evaluate(folder, current, version=version)
+            latest = evaluate(folder, current, version=version, **review_options)
         elif not current and initial and initial.get("image") == shot["image"]:
             latest = initial
         else:
@@ -311,12 +370,18 @@ def assess(folder, *, init=False, first=False, originals=None, require_hardware=
     return result, summary
 
 
+def describe_scene(entry):
+    return " · ".join(f"{SCENE_REVIEWS[field]}{review['status']} {review['note']}".strip()
+                      for field, review in entry.get("scene_review", {}).items())
+
+
 def describe_entry(entry):
     issues = "、".join(k for k, v in entry["checks"].items() if v == "需修")
     reviews = []
     for field, (label, _) in REVIEWS.items():
         review = entry.get(field)
         reviews.append(f"{label}{review['status']} {review['note']}".strip() if review else f"{label}未记录")
+    reviews.append(describe_scene(entry))
     restriction = entry.get("excluded")
     if restriction:
         return f"仅供复盘 · {restriction['reason']} · 历史验收{entry['status']} " + restriction.get("fix", "")
