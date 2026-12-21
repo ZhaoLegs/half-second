@@ -109,6 +109,10 @@ class PhoneStudioTests(unittest.TestCase):
                                      rotation=[-27, 34, 41], scale=.85), header())
         with tempfile.TemporaryDirectory() as d:
             studio.render(Path(d), cfg, samples=1)
+            model_digest = studio.digest((scripts / "phone_model.py").read_bytes())
+            render = json.loads((Path(d) / "render.json").read_text(encoding="utf-8"))
+            self.assertEqual(render["model_sha256"], model_digest)
+            self.assertEqual(bpy.data.objects["Phone • Silver"]["model_sha256"], model_digest)
             scene = bpy.context.scene
             n = scene.render.resolution_x
             cx, cy = cfg["center"]

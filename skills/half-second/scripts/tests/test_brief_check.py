@@ -45,6 +45,13 @@ class BriefCheckTest(unittest.TestCase):
         self.assertNotIn("A3", report)
         self.assertNotIn("光色", report)
 
+    def test_new_plate_is_still_checked_after_phone_render(self):
+        shot = {"base": "底片/B1.png", "prompt": "女生坐在胡桃木桌边"}
+        out = self.report(dict(shot, id="B1", capture="fresh"), dict(shot, id="B2"))
+        self.assertIn("B1 选角", out)
+        self.assertIn("B1 复核", out)
+        self.assertNotIn("B2", out)
+
     def test_negatives_edits_and_no_cast(self):
         report = self.report(
             {"prompt": "年轻东亚女生，避开胡桃木、深木墙和棕黄滤镜，不用深棕木色"},

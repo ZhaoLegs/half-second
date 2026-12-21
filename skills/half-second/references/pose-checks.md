@@ -19,9 +19,7 @@
       "gaze": "看向屏幕上的录音键",
       "moment": "笑着说出第一个字",
       "visible": "back"
-    },
-    "render_references": ["device.jpg"],
-    "reference_faces": {"device.jpg": "back"}
+    }
   }
 ]
 ```
@@ -44,9 +42,15 @@ python3 "$skill/scripts/action_check.py" batch --look
 ```sh
 skill="$HOME/.agents/skills/half-second"
 python3 "$skill/scripts/pose_face.py" --prepare
-uv run --python 3.11 "$skill/scripts/pose_face.py" --sources batch/A1-photo.png --output batch/measurements.json
+uv run --python 3.11 "$skill/scripts/pose_face.py" --batch batch --output batch/姿态复核.json
 ```
 
-两条命令均可用 `--models 目录` 指定同一缓存。检测时重新校验模型，缺少模型或校验失败时停止。照片不会上传。输出只新建，已有文件请另选名称。用 `--batch batch` 代替 `--sources …` 可读取目录下的 `A*-*.png`。有同伴、倒影或局部入镜时可加 `--review-multi A1`。
+两条命令均可用 `--models 目录` 指定同一缓存。检测时重新校验模型，缺少模型或校验失败时停止。照片不会上传。输出只新建，已有文件请另选名称。批次按 `镜头.json` 的编号定位成片，缺少成片路径时再找本轮底片。没有清单时读取 `A*-*.png`。单张可换成 `--sources batch/A1-photo.png`。有同伴、倒影或局部入镜时可加 `--review-multi A1`。
 
 查看每张照片的 `warnings`、`original` 和 `stability`。像素坐标从左上角向右、向下增加，左右手按人物自身区分。脚本额外做两次留边复测，标出低可见度、画外、漏检或漂移。多人时首个身体和首张脸可能属于不同人。虹膜相对眼角的位置无法确定视线目标。请回到原图核对肩肘腕连接、手指承重和眼神，稳定的检测结果也可能误认遮挡。
+
+## 手臂比例只作复核提示
+
+看 `arm_projection` 左右两侧。分子是肘到腕，分母是肩到肘，均为画面上的投影长度。原图和两次留边复测都稳定且比值均达到 1.65 时标记 `review`。这是帮助筛图的经验值，无法据此测量真实臂长。多人、低置信度、贴边、画外、漂移或投影过短时标记 `uncertain`，回原图目检。`measured` 也不表示通过。
+
+只在批次内的 `姿态复核.json` 与验收照片编号和 SHA-256 相符时，`quality.py` 才会附上前臂偏长提示。复核时对照另一臂、肘尖、镜头距离和手与手机的缩放关系，按[动作与机位](actions.md)判断。人工结论与三维验收独立保留。

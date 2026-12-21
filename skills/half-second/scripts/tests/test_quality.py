@@ -1,5 +1,6 @@
 """在临时批次中核对首轮统计、验收记录与 CLI，不读取项目照片。"""
 
+from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
@@ -348,6 +349,148 @@ class QualityTest(unittest.TestCase):
         self.cli("--init", "--first", code=2)
         _, stats = quality.assess(self.folder, init=True)
         self.assertEqual(set(stats), {"current"})
+
+    def test_hardware_gate_works_for_cli_and_batch_without_changing_first_pass(self):
+        self.cli("--init", "--require-hardware", "--first")
+        self.save("验收.json", {"version": 2, "rows": {"A1": {"first": self.approved(self.photo.name)}}})
+        self.cli("--check")
+        self.assertIn("studio", self.cli("--require-hardware", code=1))
+        self.save("批次.json", {"require_hardware": True})
+        self.assertIn("三维硬件验收未通过", self.cli("--check", code=1))
+        _, stats = quality.assess(self.folder)
+        self.assertEqual(stats["first"]["passed"], 1)
+        self.assertEqual(stats["current"]["failed"], 1)
+        self.save("镜头.json", [{**self.shots[0], "visible_face": "none"}])
+        self.cli("--check")
+
+    def test_visible_device_cannot_skip_hardware_by_omitting_flag(self):
+        self.save("验收.json", {"version": 2, "rows": {"A1": {"current": self.approved(self.photo.name)}}})
+        for fields in ({"visible_face": "back"}, {"visible_face": "front"},
+                       {"visible_face": "none", "action_plan": {"visible": "side"}}):
+            self.save("镜头.json", [{**self.shots[0], **fields}])
+            self.assertIn("studio", self.cli("--check", code=1))
+        self.save("批次.json", {"profile": "half-second", "require_hardware": False})
+        self.save("镜头.json", self.shots)
+        self.assertIn("studio", self.cli("--check", code=1))
+
+    def studio(self):
+        directory = self.folder / "三维/A1"
+        directory.mkdir(parents=True)
+        model = self.folder / "机身模型/phone_model.py"
+        model.parent.mkdir()
+        model.write_bytes(b"model")
+        (directory / "phone.blend").write_bytes(b"scene")
+        (directory / "phone.png").write_bytes(b"layer")
+        (directory / "composite.png").write_bytes(b"composite")
+        check = {"original": sha256(self.photo.read_bytes()).hexdigest(),
+                 "layer": sha256(b"layer").hexdigest(), "composite": sha256(b"composite").hexdigest()}
+        placement = {"original": check["original"], "rotation": [0, 14, -85]}
+        render = {"body_mm": [71.9, 150, 8.75], "pose": None, "screen_sha256": None, "settings": placement,
+                  "model_sha256": sha256(model.read_bytes()).hexdigest()}
+        self.save(directory / "render.json", render)
+        self.save(directory / "placement.json", placement)
+        self.save(directory / "check.json", check)
+        shot = {"id": "A1", "image": "三维/A1/composite.png", "base": self.photo.name,
+                "studio": {"directory": "三维/A1", "model_sha256": sha256(model.read_bytes()).hexdigest()}}
+        self.save("镜头.json", [shot])
+        self.save("批次.json", {"require_hardware": True})
+        self.save("验收.json", {"version": 2, "rows": {"A1": {"current": self.approved(shot["image"])}}})
+        return directory, shot
+
+    def test_arm_reminder_only_for_current_photo_and_id(self):
+        _, shot = self.studio()
+        digest = sha256((self.folder / shot["image"]).read_bytes()).hexdigest()
+        for key, checksum, expected in (("A1", digest, True), ("N02", digest, False), ("A1", "stale", False)):
+            self.save("姿态复核.json", {"images": [{"id": key, "sha256": checksum,
+                       "arm_projection": {"right": {"status": "review"}, "left": {"status": "uncertain"}}}]})
+            rows, stats = quality.assess(self.folder)
+            latest = rows["A1"]["current"]
+            self.assertEqual("arm_review" in latest, expected)
+            self.assertEqual(latest["status"], "通过")
+            self.assertEqual(stats["current"]["percent"], 100)
+            self.assertEqual("右前臂投影偏长" in self.cli("--check", "--require-hardware"), expected)
+
+    def test_fresh_capture_keeps_first_even_with_new_studio_base(self):
+        _, shot = self.studio()
+        for extra, phase in (({}, "current"), ({"capture": "fresh"}, "first"),
+                             ({"capture": "fresh", "initial_render": "before"}, "current")):
+            self.save("镜头.json", [{**shot, **extra}])
+            (self.folder / "验收.json").unlink()
+            quality.assess(self.folder, init=True, first=True)
+            review = quality.read(self.folder / "验收.json")["rows"]["A1"]
+            self.assertEqual(set(review), {phase})
+            self.assertEqual(review[phase]["image"], shot["image"])
+
+    def test_fit_evidence_required_even_after_manual_approval(self):
+        directory, shot = self.studio()
+        self.cli("--check")
+        for path in [*directory.iterdir(), self.photo, self.folder / "机身模型/phone_model.py"]:
+            data = path.read_bytes()
+            path.write_bytes(b"" if path.suffix == ".blend" else b"changed")
+            with self.subTest(file=path.name):
+                rows, stats = quality.assess(self.folder)
+                self.assertEqual(stats["current"]["passed"], 0)
+                self.assertIn("hardware_error", rows["A1"]["current"])
+            path.write_bytes(data)
+        check = quality.read(directory / "check.json")
+        check["composite"] = check["original"]
+        self.save(directory / "check.json", check)
+        (directory / "composite.png").write_bytes(self.photo.read_bytes())
+        with self.assertRaisesRegex(ValueError, "相同"):
+            quality.check_hardware(self.folder, shot)
+
+    def test_missing_or_wrong_render_hash_invalidates_approved_shot(self):
+        directory, shot = self.studio()
+        render = quality.read(directory / "render.json")
+        for digest in (None, sha256(b"other model").hexdigest()):
+            if digest is None:
+                del render["model_sha256"]
+            else:
+                render["model_sha256"] = digest
+            self.save(directory / "render.json", render)
+            with self.subTest(digest=digest):
+                self.assertIn("model_sha256", self.cli("--check", code=1))
+                self.assertIn("model_sha256", self.cli("--require-hardware", code=1))
+                _, stats = quality.assess(self.folder)
+                self.assertEqual(stats["current"]["failed"], 1)
+        shot["studio"]["model_sha256"] = render["model_sha256"]
+        self.save("镜头.json", [shot])
+        self.assertIn("批次机身模型", self.cli("--check", code=1))
+
+    def test_hardware_does_not_replace_visual_acceptance_and_none_cannot_hide_a_render(self):
+        directory, shot = self.studio()
+        (self.folder / "验收.json").unlink()
+        self.cli("--init")
+        self.assertIn("待核", self.cli("--require-hardware", code=1))
+        self.assertIn("待核", self.cli("--check", code=1))
+        self.save("验收.json", {"version": 2, "rows": {"A1": {"current": self.approved(shot["image"])}}})
+        self.cli("--require-hardware")
+        (directory / "phone.blend").unlink()
+        self.save("镜头.json", [{**shot, "visible_face": "none"}])
+        self.assertIn("phone.blend", self.cli("--check", code=1))
+        self.save("镜头.json", [{**self.shots[0], "visible_face": "none", "action_plan": {"visible": "front"}}])
+        self.assertIn("studio", self.cli("--check", code=1))
+
+    def test_preview_wrong_dimensions_texture_and_unbound_settings_fail(self):
+        directory, shot = self.studio()
+        render = quality.read(directory / "render.json")
+        for key, value in [("pose", "preview"), ("screen_sha256", "texture"),
+                           ("body_mm", [70, 140, 8]), ("settings", {})]:
+            for change in ({**render, key: value}, {k: v for k, v in render.items() if k != key}):
+                self.save(directory / "render.json", change)
+                with self.subTest(field=key), self.assertRaises(ValueError):
+                    quality.check_hardware(self.folder, shot)
+
+    def test_hardware_paths_cannot_escape_batch_or_point_to_another_image(self):
+        directory, shot = self.studio()
+        for change in [{"studio": {**shot["studio"], "directory": path}} for path in ("../", str(directory))] + [
+                {"image": self.photo.name}, {"base": "../other.png"}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                quality.check_hardware(self.folder, {**shot, **change})
+        path = directory / "phone.blend"
+        path.symlink_to(path.rename(self.folder.parent / "outside.blend"))
+        with self.assertRaisesRegex(ValueError, "超出目录"):
+            quality.check_hardware(self.folder, shot)
 
     def test_no_paths_outside_batch(self):
         other = self.folder.parent / "other.png"

@@ -64,16 +64,31 @@ python3 -B "$skill/scripts/render_comparison.py" "提示词/候车室-v2/对照.
 
 ## 记录逐张验收结果
 
-在 `镜头.json` 填好成片路径后，新建一次验收记录。只有确认是未经返修的首轮原片时才加 `--first`。既有的 `验收.json` 会保留。
+新批次的 `批次.json` 写入 `"profile": "half-second"` 和 `"require_hardware": true`。每张有可见手机的成片保留完整的 `fit` 输出。将建模源存入批次的 `机身模型/phone_model.py`。在 `镜头.json` 的每条记录中填好下列字段，将摘要换成实际 `render.json` 的值。只有画面完全没有手机时才填 `"visible_face": "none"`。
 
-```bash
-python3 -B "$skill/scripts/quality.py" "提示词/候车室" --init --first
+```json
+{
+  "capture": "fresh",
+  "render_references": [],
+  "visible_face": "back",
+  "base": "底片/S01.png",
+  "image": "三维/S01/composite.png",
+  "studio": {"directory": "三维/S01", "model_sha256": "实际文件的64位十六进制摘要"}
+}
 ```
 
-打开照片，按编号填写 `验收.json`。在 `checks` 中填写「通过」「需修」「待核」或适用项允许的「不适用」。在 `skin` 记录肤质观察，在 `note` 记录判断依据，在 `fix` 写需要修正的动作或画面。原词、构图、色调和胡茬各有独立的 `status` 与 `note`。原词用「符合」「偏差」「需修」「待核」，构图和色调用「通过」「需修」「待核」，胡茬还允许「不适用」。
+从零生成的新镜头填 `"capture": "fresh"`。`base` 指本轮生成后交给三维工作台的底片，不能用旧图替代。仅当实际生成未传入任何图片时才填 `"render_references": []`，有附件如实记录。局部编辑不填 fresh。旧记录继续按原字段识别，不能靠补写标记证明生成来源。
+
+新建一次验收记录。只有确认是未经返修的首轮原片时才加 `--first`。既有的 `验收.json` 会保留。
 
 ```bash
-python3 -B "$skill/scripts/quality.py" "提示词/候车室" --check
+python3 -B "$skill/scripts/quality.py" "提示词/候车室" --init --require-hardware
+```
+
+收到组图反馈先按展示顺序核对编号与场景，未点评的维度不替用户打分。可按[姿态复核](pose-checks.md)检查肩肘腕。打开照片，按编号填写 `验收.json`。在 `checks` 中填写「通过」「需修」「待核」或适用项允许的「不适用」。在 `skin` 记录肤质观察，在 `note` 记录判断依据，在 `fix` 写需要修正的动作或画面。原词、构图、色调和胡茬各有独立的 `status` 与 `note`。原词用「符合」「偏差」「需修」「待核」，构图和色调用「通过」「需修」「待核」，胡茬还允许「不适用」。
+
+```bash
+python3 -B "$skill/scripts/quality.py" "提示词/候车室" --check --require-hardware
 python3 -B "$skill/scripts/workflow.py"
 ```
 

@@ -103,9 +103,11 @@ def article(shot, index):
     if shot.get("grip_review") and not badge:
         style_button = ""
         note = f'<p class="pick-note">握姿反例 · {escape(shot["grip_review"])}</p>'
+    # 新拍后拟合机身的 base 是本镜底片。旧记录没有 capture，仍按原来的 base 判断。
+    edited = shot.get("base") and shot.get("capture") != "fresh"
     original = ""
     if shot.get("render") and shot["render"] != shot["prompt"]:
-        heading = "实际编辑指令 · 需原图" if shot.get("base") else "实际生图用的完整提示词"
+        heading = "实际编辑指令 · 需原图" if edited else "实际生图用的完整提示词"
         original = f"""<details><summary>{heading}</summary>
 <p class="render" data-index="{index}">{escape(shot['render'])}</p>
 <button data-copy="render" data-index="{index}">复制完整提示词</button></details>"""
@@ -127,7 +129,7 @@ def article(shot, index):
 <button data-use="suggest">将建议填入返修区</button>
 <h4>独立重拍</h4><p class="reshoot" data-index="{index}">{escape(review['prompt'])}</p>
 <button data-copy="reshoot" data-index="{index}">复制独立重拍词</button></details>"""
-    copy_label = "复制独立重拍词" if shot.get("base") and original else "复制提示词"
+    copy_label = "复制独立重拍词" if edited and original else "复制提示词"
     file = escape(shot.get("image_name", ""))
     return f"""<article id="shot-{index+1}" data-file="{file}" data-ratio="{escape(shot['ratio'])}">{photo}
 <div class="row"><b>{escape(shot['id'])}</b><span>{escape(shot['ratio'])}</span>{badge}</div>
@@ -208,8 +210,8 @@ def render(shots):
 </div>
 <p id="total" aria-live="polite"></p>
 <div class="submit"><button id="assemble">复制通用母指令</button><button id="preview">预览指令</button></div>
-<p class="hint">默认用机　<strong id="device">一部无标识的浅银色直板手机</strong>。可在文案中指定其他设备。</p>
-<p class="hint">此页只在本机整理指令。请将指令和你有权使用的参考图一起交给创作工具。</p>
+<p class="hint">默认用机　<strong id="device">一部银色 18 Pro（项目统一的三维摄影近似模型）</strong>。可在文案中指定其他设备。</p>
+<p class="hint">此页只在本机整理指令。新图默认从零生成。要在原图上局部修改，请选「单张返修」并附上原图。</p>
 </div>
 <aside id="look" hidden aria-label="样片"><button class="hero" aria-label="放大选中样片"></button><div class="bar"><div><strong id="lookTitle"></strong><p id="lookCaption"></p></div>
 <button id="applyLook">沿用风格</button></div><div id="thumbs" aria-label="切换样片"></div></aside>

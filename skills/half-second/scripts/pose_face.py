@@ -149,7 +149,69 @@ def image_id(path):
     return path.stem
 
 
-def measure(path, pose, face, review_multi):
+def batch_inputs(folder):
+    """按镜头编号读取当前图。兼容早期平铺文件，避免遗漏嵌套目录中的同名合成图。"""
+    folder = folder.resolve()
+    manifest = folder / "镜头.json"
+    if not manifest.is_file():
+        return [(image_id(p), p) for p in sorted(folder.glob("A*-*.png"))]
+    rows = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    if not isinstance(rows, list):
+        raise ValueError("镜头.json 应为镜头数组")
+    result = {}
+    for row in rows:
+        key = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(key, str) or not key.strip() or key in result:
+            raise ValueError("镜头编号缺失或重复")
+        name = row.get("image") or row.get("base") or f"底片/{key}.png"
+        if not isinstance(name, str) or Path(name).is_absolute():
+            raise ValueError(f"{key} 请使用批次内的图片相对路径")
+        path = (folder / name).resolve()
+        if folder not in path.parents or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise ValueError(f"{key} 图片越界或格式不支持")
+        result[key] = path
+    return list(result.items())
+
+
+def arm_projections(samples, size, multi):
+    """只提示连续三次出现的投影异常。遮挡、出框、疑似多人等情况交给目检。"""
+    def uncertain(reason):
+        return {"status": "uncertain", "reason": reason}
+
+    width, height = size
+    results = {}
+    for side in ("left", "right"):
+        names = [side + "_" + part for part in ("shoulder", "elbow", "wrist")]
+        rows = [[s["pose"].get(name) for name in names] for s in samples]
+        if multi or any(s["pose_count"] > 1 for s in samples):
+            results[side] = uncertain("需确认肩肘腕属于同一人物")
+        elif len(rows) != 3 or any(not pt or not pt["inside"] or pt["visibility"] < .75
+                                    for row in rows for pt in row):
+            results[side] = uncertain("关节出框、遮挡或复测未检全")
+        else:
+            poses = [[pt["xy"] for pt in row] for row in rows]
+            if any(min(x, width-x, y, height-y) < min(width, height)*.025
+                   for row in poses for x, y in row):
+                results[side] = uncertain("关节靠近画面边缘，请目检裁切")
+                continue
+            if any(math.dist(a, b) > width*.06 for row in poses[1:] for a, b in zip(poses[0], row)):
+                results[side] = uncertain("复测关节漂移")
+                continue
+            lengths = [(math.dist(a, b), math.dist(b, c)) for a, b, c in poses]
+            if min(min(pair) for pair in lengths) < .03*min(size):
+                results[side] = uncertain("投影过短，检查透视和遮挡")
+                continue
+            ratios = [fore / upper for upper, fore in lengths]
+            # 这是选片复核的经验触发值。不能由二维投影反推真实骨长。
+            results[side] = {
+                "status": "review" if min(ratios) >= 1.65 else "measured",
+                "upper_px": round(lengths[0][0], 1), "forearm_px": round(lengths[0][1], 1),
+                "ratios": [round(r, 3) for r in ratios],
+            }
+    return results
+
+
+def measure(path, pose, face, review_multi, *, key=None):
     import numpy as np
     from PIL import Image
 
@@ -158,18 +220,23 @@ def measure(path, pose, face, review_multi):
     height, width = array.shape[:2]
     samples = [detect(array, round(width*p/1536), pose, face) for p in (0, 200, 450)]
     warnings = []
-    manual = image_id(path) in review_multi
+    key = key or image_id(path)
+    manual = key in review_multi
     multiple = any(s["pose_count"] > 1 or s["face_count"] > 1 for s in samples)
     if manual:
         warnings.append("人工标注需检查多人、他人局部或倒影，核对手臂归属和视线。")
     if multiple:
         warnings.append("存在多个候选，身体与脸分别取首个结果，可能来自不同人物。留边后主角也可能改变。")
-    for key, label in (("pose", "肩肘腕"), ("face", "脸部")):
-        if not samples[0][key]:
+    for section, label in (("pose", "肩肘腕"), ("face", "脸部")):
+        if not samples[0][section]:
             warnings.append("原片未检出" + label)
-        elif any(not s[key] for s in samples[1:]):
+        elif any(not s[section] for s in samples[1:]):
             warnings.append(label + "留边复测未检全")
-    return {"id": image_id(path), "source": path.name,
+    arms = arm_projections(samples, (width, height), manual or multiple)
+    for side, label in (("left", "左"), ("right", "右")):
+        if arms[side]["status"] == "review":
+            warnings.append(f"{label}前臂投影持续偏长。与另一臂对照，核对肘点、透视和手机距离。")
+    return {"id": key, "source": path.name, "arm_projection": arms,
             "multi_person": {"manual_review": manual, "multiple_candidates": multiple},
             "sha256": sha(path), "sha1": sha(path, "sha1"),
             "size": [width, height], "warnings": warnings,
@@ -183,7 +250,7 @@ def main():
                         help=f"模型缓存目录，默认 {DEFAULT_MODELS}")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true", help="仅校验或下载官方模型，不读取照片")
-    mode.add_argument("--batch", type=Path, default=Path.cwd(), help="读取 A*-*.png，默认当前目录")
+    mode.add_argument("--batch", type=Path, default=Path.cwd(), help="按镜头.json 读取照片，兼容 A*-*.png")
     mode.add_argument("--sources", type=Path, nargs="+", help="指定本地照片列表")
     parser.add_argument("--review-multi", nargs="+", default=[], metavar="ID",
                         help="人工标记需要核对人物归属的照片编号，例如 A1 A2")
@@ -197,15 +264,18 @@ def main():
         except (OSError, ValueError) as error:
             parser.error(str(error))
         return
-    files = args.sources or sorted(args.batch.glob("A*-*.png"))
+    try:
+        files = ([(image_id(p), p) for p in args.sources] if args.sources else batch_inputs(args.batch))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     if not files:
         parser.error("未找到原片")
     if args.output and args.output.exists():
         parser.error("输出已存在，请选新路径")
-    for path in files:
+    for _, path in files:
         if not path.is_file():
             parser.error(f"找不到原片 {path}")
-    unknown = set(args.review_multi) - {image_id(p) for p in files}
+    unknown = set(args.review_multi) - {k for k, _ in files}
     if unknown:
         parser.error(f"待复核编号未找到 {sorted(unknown)}")
     try:
@@ -228,8 +298,15 @@ def main():
             "notes": ("单图检测各保留首个身体与脸部候选，无法确定人物归属，未检出多人也不能排除多人。"
                       "原图左上角原点，横向右、纵向下，单位像素，左右按人物。"
                       "虹膜在眼角连线的投影用 0 至 1 表示画面左至右的相对位置，不能据此定位视线目标。"),
-            "images": [measure(file, pose, face, args.review_multi) for file in files],
+            "images": [],
         }
+        for key, path in files:
+            row = measure(path, pose, face, args.review_multi, key=key)
+            if not args.sources:
+                row["source"] = path.relative_to(args.batch.resolve()).as_posix()
+            result["images"].append(row)
+            for warning in row["warnings"]:
+                print(key, warning, file=sys.stderr)
     text = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

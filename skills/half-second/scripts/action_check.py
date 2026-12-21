@@ -20,8 +20,16 @@ NEGATIVE = re.compile(r"(?:避免|禁止|不要|没有|无需|不必|不再|不[
 SEQUENCE = re.compile(r"先[^。；;\n]+再|然后|随后|接着又")
 MULTIPLE = re.compile(r"两人|二人|双人|同伴|朋友|同学|另一[个位]人|另一位|同行者|伙伴|配角")
 FINDER = re.compile(r"取景[框器]|相机预览|屏幕预览")
-LANDSCAPE_PHONE = re.compile(r"横机(?!位)|横屏(?:拍摄|取景|开孔)|横[握持拿](?:手机|机身|iPhone)|手机横[放置拿拍持握屏]|横放的?手机")
-THREE_LENSES = re.compile(r"三摄|[三3]颗(?:黑色|大|圆|后置|主){0,4}镜头")
+LANDSCAPE_PHONE = re.compile(r"横机(?!位)|横屏(?:拍摄|取景|开孔|手机)|横[握持拿](?:手机|机身|iPhone)|"
+                             r"手机横[放置拿拍持握屏]|横[放置]的?手机|(?:双手|两手|持机)横[握持拿拍]")
+THREE_LENSES = re.compile(r"三摄|[三3][颗枚](?:黑色|大|圆|后置|主){0,4}镜头")
+TWO_HANDS = re.compile(r"(?:双手|两手|左右手)(?:分别|一起|各自|共同|各|分|轻)?(?:横?[握持拿托举拍]|横屏取景)")
+REACH = re.compile(r"(?:双臂|两臂|手臂|前臂|双手|两手|手机)[^，,。；;\n]{0,10}"
+                   r"(?<![不未])(?:伸出|伸直|打直|送出|前伸|前送|推远)|(?<![不未])伸(?:直)?(?:双臂|手臂)")
+WIDE = re.compile(r"(?<![非不])(?<!不用)广角|(?<![\d.])[12]\d\s*(?:mm|毫米)", re.I)
+STAND = r"(?:支架|台架|书挡|桌架|谱架|琴架|挡条|托边)"
+HANDS_FREE = re.compile(r"免手持|(?:手机|机身|机底)(?:独立|自行)?[竖横平]?(?:固定|底部|[放立置靠倚架夹搁落在])"
+                        rf"[^，,。；;\n]{{0,8}}{STAND}|{STAND}(?:上|里|托住|承托|夹住|撑住)的?(?:手机|机身|机底)")
 VOICE = re.compile(r"发语音|录语音|唇[边前下]|嘴唇|嘴边")
 TO_CAMERA = re.compile(r"(?<![不没未别勿非])(?:直视|看向|望向|看着|回望|看)(?:摄影师|摄影镜头|观众|镜头)(?!里|内|中|前的|后的)")
 GRIP = r"(?:持机|握机|[斜竖横]?[握持拿托举][着住]?(?:一部)?(?:银色)?\s*(?:手机|机身|iPhone))"
@@ -88,7 +96,8 @@ def review(shot):
     roles = "，".join(clean(plan.get(k)) for k in ("owner", "support", "moment"))
     planned = hand_roles(NEGATIVE.sub("", roles), "分镜", notes)
     text = clean(shot.get("render")) or clean(shot.get("prompt"))
-    if shot.get("base") or EDIT.search(text):
+    # 新拍记录也会保留本轮建模前的底片，旧记录仍将 base 视为返修来源。
+    if (shot.get("base") and shot.get("capture") != "fresh") or EDIT.search(text):
         return notes
     positive = NEGATIVE.sub("", text)
     actual = hand_roles(positive, "摄影词", notes)
@@ -137,19 +146,30 @@ def review(shot):
 def viewing_notes(shot):
     """列出这张分镜的原图复核要点，不从图像推断结论。"""
     text = clean(shot.get("render")) or clean(shot.get("prompt"))
-    if shot.get("visible_face") == "edge":
-        notes = []
-        if VOICE.search(NEGATIVE.sub("", text)):
+    plan = shot.get("action_plan")
+    if not isinstance(plan, dict):
+        plan = {}
+    edge = shot.get("visible_face") == "edge"
+    owner, support, gaze, moment, face = (
+        clean(plan.get(k)) for k in ("owner", "support", "gaze", "moment", "visible"))
+    notes = []
+    scene = NEGATIVE.sub("", "。".join((owner, support, moment, text)))
+    hands_free = HANDS_FREE.search(scene)
+    if not edge and not any(clean(plan.get(key)) for key in FIELDS):
+        # 只写摄影词时也能识别双手横拍和支架，普通旧镜头不增加提示。
+        if not hands_free and not LANDSCAPE_PHONE.search(scene):
+            return []
+        face = clean(shot.get("visible_face"))
+    if hands_free:
+        notes.append("确认机底托边或夹具的支点和接触影。双手各有去处，检查是否多出一只扶手机的手。")
+        if re.search("琴键|钢琴|琴架|谱架", scene) and re.search("近景|特写|半身|中景|拍到腰|取到腰", scene):
+            notes.append("从近侧肩沿肘、腕追到手指。检查画面下沿是否恰切肘尖，若手臂出画，核对前臂能否自然接回袖口。")
+    if edge:
+        if not hands_free and VOICE.search(NEGATIVE.sub("", text)):
             notes.append("侧拍口述，查唇前距离、机底与托机手。玻璃朝上时镜头凸起应在下方，遮挡处不猜孔位。")
         if clean(shot.get("inspect")):
             notes.append(clean(shot["inspect"]))
         return notes
-    plan = shot.get("action_plan")
-    if not isinstance(plan, dict) or not any(clean(plan.get(key)) for key in FIELDS):
-        return []
-    owner, support, gaze, moment, face = (
-        clean(plan.get(k)) for k in ("owner", "support", "gaze", "moment", "visible"))
-    notes = []
     if moment:
         notes.append("遮住界面，核对能否认出「" + moment + "」")
     if owner and support:
@@ -157,13 +177,13 @@ def viewing_notes(shot):
     if gaze:
         notes.append("视线目标　" + gaze + "。被遮挡时仅记可见的朝向。")
     if face in FACES:
-        notes.append("摄影师应见" + FACES[face] + "。检查手指遮挡和机身透视。")
+        blocker = "支点" if hands_free else "手指"
+        notes.append(f"摄影师应见{FACES[face]}。检查{blocker}遮挡和机身透视。")
 
     # 分镜和实发词只决定要看哪里。横构图本身不说明手机横放。
-    scene = NEGATIVE.sub("", "。".join((owner, support, text)))
-    if re.search(r"贴(?:近|在|着)?(?:自己(?:的)?)?[左右]?耳|接听电话", scene):
+    if not hands_free and re.search(r"贴(?:近|在|着)?(?:自己(?:的)?)?[左右]?耳|接听电话", scene):
         notes.append("从听筒沿同侧耳、持机手腕和肘追到肩。若另一手在遮阳，分别确认两臂如何接回身体。")
-    if (face == "front" and re.search(r"[左右]手[^，。；]{0,5}(?:持机|握机|握[住着]?(?:竖机|手机)|拿手机)", owner)
+    if (not hands_free and face == "front" and re.search(r"[左右]手[^，。；]{0,5}(?:持机|握机|握[住着]?(?:竖机|手机)|拿手机)", owner)
             and not re.search(r"双手|横机(?!位)|横屏|自拍|镜像|镜中|倒影", scene)):
         notes.append("背后看未镜像竖屏时，先按肩肘认出实际持机侧，再核对拇指根是否在同侧边框。整套换手和单独接反手掌要分开记。")
     if re.search(r"(?:手(?!机)|臂|肘|掌)[^，,。；;\n]{0,8}(?:椅背|座椅|扶手|身后|背后)", scene):
@@ -171,27 +191,31 @@ def viewing_notes(shot):
     if "中景" in scene and re.search(r"俯拍|高机位|越肩|肩(?:之?后|外稍高|高处)|后上方|高处向下", scene):
         notes.append("同时看上下边，发顶上方与弯肘下方是否都留有环境，支点有没有切出画面。")
     if LANDSCAPE_PHONE.search(scene):
+        if not hands_free and TWO_HANDS.search(scene):
+            notes.append("双手横拍时，从左右肩分别追到肘、腕和机身两端。对照两侧上臂与前臂的投影长短，看透视和遮挡能否解释差异。")
+            if REACH.search(scene) and WIDE.search(scene):
+                notes.append("广角伸臂时看近侧前臂是否被拉长。若肘几乎伸直，可把手机略收回、肘稍弯，或让摄影师退后取景。")
         if face == "front":
             notes.append("若有前摄开孔，核对它是否随手机横转到短边一侧，遮住时不推断位置。")
         elif face == "back" and THREE_LENSES.search(scene):
             notes.append("机背转为横向时，检查整块相机平台是否随短边转动。三颗镜头分别核对，区分指尖遮挡与缺失。")
     if clean(shot.get("inspect")):
         notes.append(clean(shot.get("inspect")))
+    elif hands_free:
+        return notes
     elif FINDER.search(gaze) and face == "front":
         notes.append("查人物有没有回头亮屏，拇指根能否接回持机手，目标是否完整，预览是否同向。")
     elif MULTIPLE.search(gaze) and re.search("同一|共看|一起", gaze):
         notes.append("分开看两人的眼神和笑意。机顶与下巴留缝，托机的肘只连回一个人。")
     elif re.search("开口|唇下|发语音|轻声问", moment) and face == "front":
         notes.append("看机底与唇线之间的空气、侧视玻璃宽度和肘下留白。抬肘时手腕顺接前臂。")
-    elif re.search("支架|台架|书挡|桌架", owner + support):
-        notes.append("找出机底或夹具的接触影。双手正忙时检查是否多出一只操作手机的手。")
     return notes
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batch", type=Path, help="含镜头.json 的批次目录")
-    parser.add_argument("--look", action="store_true", help="为有动作分镜的镜头列出看原图时的核对要点")
+    parser.add_argument("--look", action="store_true", help="按分镜或实际摄影词列出看原图时的核对要点")
     args = parser.parse_args()
     source = args.batch / "镜头.json"
     try:

@@ -3,6 +3,7 @@
 from html.parser import HTMLParser
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -64,9 +65,10 @@ class RenderTest(unittest.TestCase):
         text = self.page("镜头.html", 0)
         self.assertIn("&lt;script&gt;example()&lt;/script&gt;", text)
         self.assertEqual(text.count('class="swatch-card"'), 4)
-        self.assertIn("一部无标识的浅银色直板手机", text)
+        self.assertIn("一部银色 18 Pro（项目统一的三维摄影近似模型）", text)
+        self.assertNotIn("少安排举机拍照", text)
         for label in ("手部造型", "手机与人", "语音对话", "视频与拍摄", "语音远距唤醒", "屏幕内容", "手臂与手", "干爽",
-                      "生图模型", "人物状态", "读屏姿态", "同组选角"):
+                      "生图模型", "人物状态", "读屏姿态", "同组选角", "手臂比例"):
             self.assertIn("· " + label + "。", text)
 
     def test_prompt_delivery_and_edit_history(self):
@@ -79,6 +81,70 @@ class RenderTest(unittest.TestCase):
                        "出图后按编号逐张附上完整中文提示词", "· 场景减法。",
                        "GPT Image 2.6", "不同场景默认用不同模特"):
             self.assertIn(signal, text)
+
+    def test_fresh_plate_is_not_an_edit(self):
+        shot = dict(self.shot, capture="fresh", base="底片/N01.png", render="在琴房内拍摄。")
+        self.save(self.new / "镜头.json", [shot])
+        self.run_tool("render_sheet.py", "镜头.json", "镜头.html")
+        text = self.page("镜头.html", 0)
+        self.assertIn("实际生图用的完整提示词", text)
+        self.assertIn(shot["render"], text)
+        self.assertNotIn("实际编辑指令 · 需原图", text)
+        self.assertNotIn("复制独立重拍词", text)
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node 验证离线指令")
+    def test_instruction_routes(self):
+        # Exercise the actual prompt builder before the page binds its DOM events.
+        js = (SCRIPTS / "render_sheet.js").read_text(encoding="utf-8").split("function update()")[0]
+        master = (SCRIPTS.parent / "references/master-prompt.txt").read_text(encoding="utf-8")
+        mock = """
+            const fields = {master:{textContent: process.argv[1]}, count:{value:'3'}, device:{textContent:'银色 18 Pro'}};
+            const document = {querySelectorAll:()=>[], getElementById:id=>fields[id]??={value:''}};
+        """
+        exercise = """
+            route='random'; mode.value='photo';
+            const fresh=instruction();
+            route='written'; inputs.written.value='在琴房练习';
+            const fieldsBySelector={'.pick.composition':{}, '.prompt':{textContent:'旧动作全文'},
+                'h2':{textContent:'示例'}, '.row b':{textContent:'A'}, 'h3':{textContent:'局部'}};
+            styleShot={dataset:{file:'sample.png'}, closest:()=>styleShot, querySelector:s=>fieldsBySelector[s]};
+            const styled=instruction();
+            delete fieldsBySelector['.pick.composition'];
+            const colored=instruction();
+            route='revise'; source.value='own'; mode.value='edit';
+            local={dataset:{file:'original.png'}};
+            const edit=text=>{inputs.revise.value=text; return instruction()};
+            console.log(JSON.stringify([fresh, styled, colored, edit('胳膊比例不对'), edit('前臂太长'),
+                edit('保留前臂比例，改成竖靠谱架语音对话'), edit('人物质感还是欠缺一些'),
+                edit('不要那么多的痘印'), edit('保留人物质感，只去汗'), edit('手机质感不够')]));
+        """
+        result = subprocess.run(["node", "-e", mock + js + exercise, master],
+                                text=True, capture_output=True, check=True)
+        fresh, styled, colored, arm, forearm, stand, portrait, skin, sweat, device = json.loads(result.stdout)
+        for prompt in (fresh, styled, colored):
+            self.assertIn("从零生成", prompt)
+            self.assertIn("不把旧作、样片或同组前一张作为编辑底图", prompt)
+            self.assertNotIn("请基于对应原图返修", prompt)
+            self.assertNotIn("旧动作全文", prompt)
+        self.assertIn("只借构图关系", styled)
+        self.assertIn("只借光色，不沿用旧动作", colored)
+        for edit in (arm, forearm):
+            self.assertIn("original.png", edit)
+            self.assertIn("请基于对应原图返修", edit)
+            self.assertIn("· 手臂比例。", edit)
+            self.assertNotIn("从零生成", edit)
+        self.assertNotIn("· 手臂比例。", stand)
+        self.assertIn("· 语音远距唤醒。", stand)
+        self.assertIn("竖放时", stand)
+        self.assertNotIn("· 语音对话。", stand)
+        self.assertIn("· 人物质感。", portrait)
+        self.assertIn("· 人物状态。", portrait)
+        self.assertIn("· 人物质感。", skin)
+        self.assertNotIn("· 人物状态。", skin)
+        self.assertIn("· 干爽。", sweat)
+        for targeted in (sweat, device):
+            self.assertNotIn("· 人物质感。", targeted)
+            self.assertNotIn("· 人物状态。", targeted)
 
     def test_review_and_comparison(self):
         # The exporters embed bytes, no image decoder or published samples needed.

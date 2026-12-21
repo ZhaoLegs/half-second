@@ -72,7 +72,8 @@ def initialize(folder, shots, revision, first, originals):
         rows[key] = row = {}
         image = shot.get("image")
         original = originals.get(key) or shot.get("initial_image")
-        edited = any(shot.get(k) for k in ("base", "initial_render", "intermediate_render"))
+        edited = (bool(shot.get("base")) and shot.get("capture") != "fresh"
+                  or bool(shot.get("initial_render") or shot.get("intermediate_render")))
         if not revision and original:
             row["first"] = template(folder, original)
         elif first and image and not edited:
@@ -169,7 +170,83 @@ def describe(label, counts):
     return f"{label}通过 {ok}/{n}（{counts['percent']:g}%）"
 
 
-def assess(folder, *, init=False, first=False, originals=None):
+def check_hardware(folder, shot):
+    """逐镜核对 fit 导出物及批次模型。只读证据，不执行归档脚本。"""
+    studio = shot.get("studio")
+    if not isinstance(studio, dict):
+        raise ValueError("缺少 studio 三维机身记录")
+    folder = folder.resolve()
+    name = studio.get("directory")
+    if not isinstance(name, str) or not name or Path(name).is_absolute() or ".." in Path(name).parts:
+        raise ValueError("studio.directory 须为批次内的相对目录")
+    directory = (folder / name).resolve()
+    if folder not in directory.parents or not directory.is_dir():
+        raise ValueError(f"三维目录不存在或超出批次 {name}")
+
+    def evidence(root, filename):
+        path = (root / filename).resolve()
+        if root not in path.parents or not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"{filename} 缺失、为空或超出目录")
+        return path
+
+    def record(filename):
+        data = read(evidence(directory, filename))
+        if not isinstance(data, dict):
+            raise ValueError(f"{filename} 须为对象")
+        return data
+
+    model = evidence(folder, "机身模型/phone_model.py")
+    if sha256(model.read_bytes()).hexdigest() != studio.get("model_sha256"):
+        raise ValueError("model_sha256 与批次机身模型不一致")
+    evidence(directory, "phone.blend")
+    render = record("render.json")
+    if render.get("model_sha256") != studio["model_sha256"]:
+        raise ValueError("render.json 缺少匹配的 model_sha256，请用批次机身模型重新渲染")
+    if render.get("pose", False) is not None:
+        raise ValueError("缺少正式机身渲染，握姿预演不能交付")
+    if render.get("screen_sha256", False) is not None:
+        raise ValueError("需要无屏幕贴图的机身渲染")
+    if render.get("body_mm") != [71.9, 150, 8.75]:
+        raise ValueError("机身尺寸与指定模型不符")
+    check = record("check.json")
+    placement = record("placement.json")
+    if placement != render.get("settings") or placement.get("original") != check.get("original"):
+        raise ValueError("拟合参数与渲染或底片记录不一致")
+    composite = evidence(directory, "composite.png")
+    if photo(folder, shot.get("image")) != composite:
+        raise ValueError("image 必须指向本镜头三维目录中的 composite.png")
+    paths = {"original": photo(folder, shot.get("base")),
+             "layer": evidence(directory, "phone.png"), "composite": composite}
+    for field, path in paths.items():
+        if not path.is_file() or not path.stat().st_size or sha256(path.read_bytes()).hexdigest() != check.get(field):
+            raise ValueError(f"{path.name} 缺失或与 check.json 中的 {field} 摘要不符")
+    if check["original"] == check["composite"]:
+        raise ValueError("合成图与底片相同")
+
+
+def arm_notes(folder):
+    """只给同一编号、同一张照片附加复核提示，保留人工结论。"""
+    path = folder / "姿态复核.json"
+    if not path.is_file():
+        return {}
+    report = read(path)
+    if not isinstance(report, dict) or not isinstance(report.get("images"), list):
+        raise ValueError("姿态复核.json 缺少 images 列表")
+    notes = {}
+    for item in report["images"]:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ("id", "sha256")):
+            raise ValueError("姿态复核记录缺少编号或图片摘要")
+        arms = item.get("arm_projection", {})
+        if not isinstance(arms, dict):
+            raise ValueError("arm_projection 应为左右臂记录")
+        sides = [label for side, label in (("left", "左"), ("right", "右"))
+                 if isinstance(arms.get(side), dict) and arms[side].get("status") == "review"]
+        if sides:
+            notes[item["id"], item["sha256"]] = "、".join(sides) + "前臂投影偏长，确认机位、肘点及腕部透视"
+    return notes
+
+
+def assess(folder, *, init=False, first=False, originals=None, require_hardware=False):
     records = read(folder / "镜头.json")
     if not isinstance(records, list) or not records or not all(
             isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"].strip() for s in records):
@@ -178,9 +255,13 @@ def assess(folder, *, init=False, first=False, originals=None):
     if len(shots) != len(records):
         raise ValueError("同批镜头编号不能重复")
     meta = read(folder / "批次.json") if (folder / "批次.json").is_file() else {}
+    # 即使漏填开关，半秒批次与声明了设备的镜头也必须核验。旧版无设备信息的统计保持原口径。
+    require_hardware = (require_hardware or meta.get("require_hardware") is True
+                        or meta.get("profile") == "half-second")
     _, separator, suffix = folder.name.rpartition("-v")
     revision = bool(meta.get("previous") or meta.get("mode") == "返修" or int(meta.get("version", 1)) > 1
                     or folder.name.endswith("重拍") or (separator and suffix.isdecimal() and int(suffix) > 1))
+    projection_notes = arm_notes(folder)
     if init:
         initialize(folder, shots, revision, first, originals or {})
     data = read(folder / MANIFEST)
@@ -210,6 +291,18 @@ def assess(folder, *, init=False, first=False, originals=None):
             latest = initial
         else:
             latest = pending("缺少这版图片的验收记录")
+        if tip := projection_notes.get((key, latest.get("sha256"))):
+            latest = {**latest, "arm_review": tip}
+        plan = shot.get("action_plan")
+        declared = ("studio" in shot or shot.get("visible_face") not in (None, "none")
+                    or isinstance(plan, dict) and plan.get("visible") not in (None, "none"))
+        if declared or (require_hardware and shot.get("visible_face") != "none"):
+            # 同一张照片可能还用于首轮统计，不能覆盖原有人工记录。
+            latest = {**latest, "hardware_required": True}
+            try:
+                check_hardware(folder, shot)
+            except (OSError, RuntimeError, ValueError) as error:
+                latest.update(status="需修", hardware_error=str(error))
         for entry in (initial, latest):
             if entry and entry.get("sha256") in excluded:
                 entry["excluded"] = excluded[entry["sha256"]]
@@ -237,6 +330,7 @@ def main():
     parser.add_argument("--first", action="store_true", help="确认未返修的镜头均为首轮原片，配合 --init")
     parser.add_argument("--original", action="append", default=[], metavar="ID=文件", help="另存的首轮原片，相对批次目录")
     parser.add_argument("--check", action="store_true", help="当前版存在需修、待核或被限制的镜头时退出码为 1")
+    parser.add_argument("--require-hardware", action="store_true", help="逐镜核对三维机身、底片与合成证据")
     args = parser.parse_args()
     if (args.first or args.original) and not args.init:
         parser.error("登记原片需要 --init")
@@ -244,7 +338,8 @@ def main():
         originals = dict(item.split("=", 1) for item in args.original)
         if len(originals) != len(args.original) or not all(originals.values()):
             raise ValueError("请为每个镜头提供唯一的首稿文件")
-        result, summary = assess(args.folder, init=args.init, first=args.first, originals=originals)
+        result, summary = assess(args.folder, init=args.init, first=args.first, originals=originals,
+                                 require_hardware=args.require_hardware)
     except FileExistsError:
         parser.error("已存在验收记录，未覆盖。直接运行可核对结果")
     except (OSError, ValueError, TypeError) as error:
@@ -255,10 +350,16 @@ def main():
         if first and first is not latest and first.get("image"):
             print(key, "首轮", describe_entry(first))
         print(key, "当前", describe_entry(latest))
+        if "arm_review" in latest:
+            print(key, "姿态提示", latest["arm_review"])
+        if "hardware_error" in latest:
+            print(key, "三维硬件验收未通过", latest["hardware_error"])
     blocked = any(row["current"].get("excluded") for row in result.values())
     if blocked:
         print("历史统计保留。当前稿含参考限制，不可作为合格样片。")
-    return int(args.check and (blocked or summary["current"]["passed"] != len(result)))
+    strict = args.require_hardware or any(row["current"].get("hardware_required") for row in result.values())
+    check = args.check or (strict and not args.init)
+    return int(check and (blocked or summary["current"]["passed"] != len(result)))
 
 
 if __name__ == "__main__":

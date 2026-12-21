@@ -82,6 +82,15 @@ class ActionCheckTest(unittest.TestCase):
             {"render": "她左手托手机，手指绕过机背，斜见屏幕", "visible_face": "front"})
         self.assertEqual(len(report.splitlines()), 1)
 
+    def test_only_fresh_capture_uses_base_as_current_negative(self):
+        shot = {"base": "底片/01.png", "action_plan": PLAN, "render": "右手持机，只见机背"}
+        report = self.report(dict(shot, id="fresh", capture="fresh"), dict(shot, id="legacy"),
+                             dict(shot, id="edit", capture="edit"))
+        self.assertIn("fresh 分镜用左手持机，摄影词用右手", report)
+        self.assertIn("fresh 摄影词拍到机背", report)
+        self.assertNotIn("legacy", report)
+        self.assertNotIn("edit", report)
+
     def test_trace_visible_arm_before_identifying_the_thumb(self):
         def look(text, **plan):
             return self.report({"action_plan": dict(PLAN, **plan), "render": text}, look=True)
@@ -150,6 +159,51 @@ class ActionCheckTest(unittest.TestCase):
         shot = {"action_plan":dict(PLAN, visible="back"), "render":"横持手机，三颗黑色大圆镜头构成三角"}
         self.assertIn("三颗镜头分别核对", self.report(shot, look=True))
         self.assertNotIn("三颗镜头分别核对", self.report(dict(shot, render="横持手机，两颗镜头"), look=True))
+
+    def test_horizontal_grip_review_separates_perspective_and_reach(self):
+        plan = dict(PLAN, owner="双手横握，每只手分持一端", support="手臂向斜前方伸出，双肘微弯",
+                    visible="back", moment="风吹起衣摆，等候飞鸟入画")
+        shot = {"action_plan": plan, "render": "28mm 低机位中景，手机横置，三枚镜头紧凑成三角形。"}
+        self.assertEqual(len(self.report(shot).splitlines()), 1)
+        notes = self.report(shot, look=True)
+        for cue in ("左右肩", "肘、腕", "上臂与前臂的投影", "广角伸臂", "三颗镜头分别核对"):
+            self.assertIn(cue, notes)
+        for variant in (dict(shot, render="50mm，避免广角"),
+                        dict(shot, action_plan=dict(plan, support="双肘搁在栏杆上，避免手臂伸直"))):
+            notes = self.report(variant, look=True)
+            self.assertIn("上臂与前臂的投影", notes)
+            self.assertNotIn("广角伸臂", notes)
+        for grip in ("单手横持手机", "双手竖握手机，横构图", "手机横置在支架上，双手托着杯子"):
+            notes = self.report({"action_plan": dict(plan, owner=grip), "render": "广角低机位"}, look=True)
+            self.assertNotIn("上臂与前臂的投影", notes)
+            self.assertNotIn("广角伸臂", notes)
+
+    def test_hands_free_piano_prompts_support_and_elbow_instead_of_lips(self):
+        plan = dict(PLAN, owner="手机独立放在谱架上，右手停在琴键上，左手搁在腿上",
+                    support="底部有托边，背面靠板", gaze="谱架上的手机屏幕", moment="侧脸转向手机开口提问")
+        shot = {"action_plan": plan, "render": "侧拍中近景，嘴唇微张，轻声问下一段怎么弹。"}
+        for variant in (shot, dict(shot, visible_face="edge"),
+                        {"render": "肩后拍到腰下，手机竖靠谱架，双手停在琴键上。"},
+                        {"visible_face": "edge", "render": "近景，手机靠在琴架上，她开口发语音。"}):
+            notes = self.report(variant, look=True)
+            for cue in ("支点", "接触影", "下沿", "肘尖"):
+                self.assertIn(cue, notes)
+            for cue in ("唇线", "唇前距离", "托机手", "手指遮挡"):
+                self.assertNotIn(cue, notes)
+        self.assertNotIn("肘尖", self.report(dict(shot, render="琴房全景"), look=True))
+        notes = self.report({"action_plan": PLAN, "render": "近景，左手竖握手机，谱架上放着乐谱。"}, look=True)
+        self.assertIn("唇线", notes)
+        self.assertNotIn("接触影", notes)
+        self.assertNotIn("肘尖", notes)
+
+    def test_prompt_only_shots_keep_pose_cues(self):
+        notes = self.report({"prompt": "28mm 低机位，男生双手横握手机，手臂向前送出。"}, look=True)
+        self.assertIn("广角伸臂", notes)
+        self.assertIn("上臂与前臂的投影", notes)
+        notes = self.report({"prompt": "近景。手机竖靠在谱架上，女生开口提问。"}, look=True)
+        self.assertIn("肘尖", notes)
+        self.assertIn("接触影", notes)
+        self.assertNotIn("唇线", notes)
 
     def test_horizontal_phone_not_horizontal_picture(self):
         plan = dict(PLAN, owner="两手分持横机左右短边", gaze="取景框", moment="右拇指搭快门")

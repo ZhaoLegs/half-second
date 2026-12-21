@@ -41,10 +41,11 @@ async function copyText(text,ok='已复制指令') {
 }
 
 function styleCue(a) {
-  if(a===local) return '另附风格参考图「'+a.dataset.file+'」。只借光线、材质与色调，以本次文案决定人物和场景。若没收到图片，请先索取对应参考图。';
-  const sample=a.querySelector('.pick-note')?.textContent || draft(a);
-  if(a.querySelector('.pick.composition')) return '构图参考「'+label(a)+'」。只借以下构图关系，人物、服装、场地和光色按本次文案另选。\n'+sample;
-  return '风格参考「'+label(a)+'」。只借下方描述的光色、材质和拍摄距离。题材、人物和动作以本次文案为准。忽略参考中的机型、镜头布局与机身色。\n'+sample;
+  if(a===local) return '另附风格参考图「'+a.dataset.file+'」。只借光色，不沿用旧动作。若没收到图片，请先索取对应参考图。';
+  const note=a.querySelector('.pick-note')?.textContent;
+  const sample=note?'\n'+note:(a.dataset.file?'请另附对应的参考图。':'');
+  if(a.querySelector('.pick.composition')) return '构图参考「'+label(a)+'」。只借构图关系，人物、动作、场地和光色按本次文案另选。'+sample;
+  return '风格参考「'+label(a)+'」。只借光色，不沿用旧动作或机型。'+(sample||'\n'+draft(a));
 }
 const master=$('master').textContent;
 const rules=master.split(/\r?\n/);
@@ -53,7 +54,7 @@ const creativeBrief=rules.filter(line=>line!==modelRule).join('\n');
 function appendReferences(parts) {
   if (styleShot) parts.push(styleCue(styleShot));
   if (cue) parts.push('采用以下穿搭配色，按本次动作调整机位。',cue.textContent);
-  if (styleShot||cue) parts.push('忽略样片中的汗珠、湿发和旧握姿。人物保持干爽，逐镜按本次动作决定握姿与手机朝向。与手机语音对话时屏幕朝向使用者，机位决定能看见正面还是背面，免手持时手机在人物一臂内、屏幕朝上，贴耳电话等按各自动作取景。无界面要求时允许深色玻璃自然反光，指定界面和相机取景按本次文案处理。');
+  if (styleShot||cue) parts.push('忽略样片中的汗珠、湿发和旧握姿。人物保持干爽，逐镜按本次动作决定握姿与手机朝向。免手持时手机可竖靠谱架、立在支架上或平放，按场景确定屏幕朝向。无界面要求时允许深色玻璃自然反光，指定界面和相机取景按本次文案处理。');
 }
 function revisionRules(change) {
   // 按本次指定的修改分别引用母指令，原词和要求保留的部分不触发规则。
@@ -61,17 +62,21 @@ function revisionRules(change) {
   const edits=clauses.join('\n');
   const topics=[];
   if (/汗|干爽/.test(edits)) topics.push('干爽');
+  const portrait = /(?:人物|人像|模特)(?:的)?质感/.test(edits);
+  if (portrait || /(?:皮肤|脸部|面部)(?:的)?质感|肤质|肤理|磨皮|痘印|毛孔/.test(edits)) topics.push('人物质感');
+  if (portrait) topics.push('人物状态');
   // 尺寸描述要修饰手本身，不能把“手机太大”“笨重的手表”当成手型反馈。
   const handEdits=edits.replace(/手(?:表|环|链|套|提包|袋)/g,'…').replace(/[ \t]/g,'');
   const handSize=/手[部掌背腕]?的?(?:整体|比例|看起来|看上去|看着|显得?|拍得|感觉|有点|有些|偏|太|很|过于?){0,3}(?:大(?!概|约)|宽|厚|粗|笨重|臃肿|纤细)/.test(handEdits)
     || /(?:笨重|粗大|厚重|纤细)的手(?!机)/.test(handEdits);
   if (handSize || /手型|手形|指甲|手指|指长|指节|指腹/.test(edits)) topics.push('手部造型');
   if (/手臂|胳膊|[三四34]只手|(?:多|少|缺|多余).{0,4}只手|手的?数量|(?:腿上|膝上|桌边|多余).{0,5}手(?!机|指)/.test(edits)) topics.push('手臂与手');
+  if (/臂长|臂展|(?:胳膊|[手上前大小]臂).{0,8}(?:比例|长|短|粗|细|失调|不协调|透视)|(?:缩短|拉长|加长|太长|太短|比例不对).{0,4}(?:胳膊|[手上前大小]臂)/.test(edits)) topics.push('手臂比例');
   // “把手持改成免手持”只采用目标动作的规则。
   const action=clauses.map(s=>s.split(/(?:改|换)[成为]/).pop()).join('\n');
   const speech=/语音|免提|外放|唤醒|(?:手机|助手|助理).{0,4}(?:说(?!明)|讲话|对话|聊天|提问|追问)|对话.{0,5}手机/.test(action);
   const free=/免手持|免持|免提|(?:远距|隔空|远处).{0,6}唤醒/.test(action) ||
-    (speech && /离手|不用手拿|不拿手机|桌上|放在桌面|台面|支架|放下手机/.test(action));
+    (speech && /离手|不用手拿|不拿手机|桌上|放在桌面|台面|支架|谱架|琴架|放下手机/.test(action));
   const grip=/人机工[程学]|握姿|握法|握持|持机|握机|拿手机|托手机|手势|手机.{0,5}手(?!机)|手(?!机).{0,5}手机|手机朝向/.test(handEdits);
   const movement=/手部?的?(?:动作|姿势)|反手|[翻反]腕|摊掌|指尖悬托|手掌.{0,4}托盘|(?:手腕|拇指).{0,6}(?:反折|反转|直角|扭|硬够|够不到|底栏|过伸|不自然)/.test(edits);
   if (free) topics.push('语音远距唤醒');
@@ -123,8 +128,9 @@ function instruction() {
     }
   }
   if (series.checked) parts.push('同系列。整组统一穿搭配色、光影、画幅和手机外观，每条独立写明约束。沿用共同风格，指定景别时保持景别，变化视角与动作，未指定时可变化景别。');
-  if (n>1) parts.push('成组默认统一摄影风格，不同场景默认用不同模特，连续故事或指定同人时保持身份。少安排举机拍照。文案指定的动作、风格和数量优先。');
+  if (n>1) parts.push('成组默认统一摄影风格，不同场景默认用不同模特，连续故事或指定同人时保持身份。文案指定的动作、风格和数量优先。');
   appendReferences(parts);
+  if (mode.value==='photo') parts.push('每张新图都从零生成，不把旧作、样片或同组前一张作为编辑底图。');
   parts.push('新图默认使用'+$('device').textContent+'。每条独立注明机型和颜色。文案另有指定或无手机时遵从文案。');
   if (oneScenePerBrief()) parts.push('默认共 '+n+' 个场景、'+n+' 条中文摄影提示词。未明确要求出图时，只给文字，不生成草图或照片。');
   else if (mode.value==='text') parts.push('本次只写提示词，不生成草图或照片。');

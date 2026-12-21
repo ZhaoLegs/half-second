@@ -22,8 +22,16 @@ class ScenePickerTests(unittest.TestCase):
                 for key in ("place", "framing", "inspect"):
                     self.assertTrue(scene[key].strip())
                 self.assertEqual(action_check.review(scene), [])
-                if scene["action"] in ("语音", "横拍", "竖拍"):
+                if scene["angle"] in ("肩后", "侧后") or scene["hold"] == "离手":
                     self.assertEqual(scene["action_plan"]["visible"], "front")
+
+    def test_frontal_reaction_and_over_shoulder_options(self):
+        for action in ("语音", "横拍"):
+            seen = {s["action_plan"]["visible"] for s in self.scenes
+                    if s["action"] == action and s["hold"] != "离手"}
+            self.assertEqual(seen, {"front", "back"}, action)
+        self.assertTrue(any(s["action"] == "语音" and s["hold"] == "离手"
+                            and "托槽" in s["action_plan"]["support"] for s in self.scenes))
 
     def test_variety_and_preference(self):
         seen = set()

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-from phone_model import build_phone, HEIGHT, THICKNESS, WIDTH
+import phone_model
 
 TEMPLATE = Path(__file__).with_name("studio.html")
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -160,7 +160,7 @@ def screen_visible(cfg):
     nx = ux * math.cos(az) - uy * math.sin(az)
     ny = ux * math.sin(az) + uy * math.cos(az)
     dx, dy = frame_shift(cfg)
-    return nz * cfg["distance"] - (nx * dx + ny * dy) / cfg["scale"] < -THICKNESS / 2
+    return nz * cfg["distance"] - (nx * dx + ny * dy) / cfg["scale"] < -phone_model.THICKNESS / 2
 
 
 def reuse_layer(path, cfg):
@@ -207,7 +207,9 @@ def render(out, cfg, *, screen=None, pose=None, pixels=800, samples=16):
     scene.view_settings.exposure = cfg.get("exposure", 0)
     scene.world = bpy.data.worlds.new("Skylight")
     scene.world.color = (.245, .28, .335)
-    root = build_phone(screen)
+    model_sha256 = digest(Path(phone_model.__file__).read_bytes())
+    root = phone_model.build_phone(screen)
+    root["model_sha256"] = model_sha256
     target = Vector((0, 0, 0))
     basis = Matrix.Identity(3)
     span = 188.0
@@ -300,7 +302,8 @@ def render(out, cfg, *, screen=None, pose=None, pixels=800, samples=16):
     bpy.ops.render.render(write_still=True)
     if size((out / "phone.png").read_bytes()) != (pixels, pixels):
         raise RuntimeError("渲染图层尺寸异常")
-    save_json(out / "render.json", {"body_mm": [WIDTH, HEIGHT, THICKNESS],
+    save_json(out / "render.json", {"model_sha256": model_sha256,
+              "body_mm": [phone_model.WIDTH, phone_model.HEIGHT, phone_model.THICKNESS],
               "blender": bpy.app.version_string, "samples": samples, "pose": pose,
               "camera_span_mm": span, "settings": cfg,
               "screen_sha256": digest(screen.read_bytes()) if screen else None})

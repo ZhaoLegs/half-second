@@ -20,7 +20,7 @@ def review(shot, *, young_asian=False, light_materials=False):
                  if isinstance(value, str) and value.strip()), "")
     if not text:
         return ["缺少摄影词"]
-    if shot.get("base") or PRESERVE.search(text):
+    if (shot.get("base") and shot.get("capture") != "fresh") or PRESERVE.search(text):
         return []
     positive = NEGATIVE.sub("", text)
     notes = []
