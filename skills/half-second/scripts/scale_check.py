@@ -77,6 +77,47 @@ def compare_face(phone_px, face_px, face_mm, face_z, phone_z):
             "头部俯仰与机身转角会改变投影。不可凭人群均值直接缩放手机。")
 
 
+def grip_projection(short_px, *, length=None, eye_chin=None, finger=None, spread=None,
+                    gaps=None, reach=None, wrist=None, arm=None):
+    """同一只手、同一张照片的人工取点。只报二维比值，不推算人体尺寸或作判定。"""
+    if short_px <= 0 or (length is not None and length <= 0):
+        raise ValueError("请沿手机自身长、短轴量像素，切勿用外接框")
+    lines = []
+
+    def ratio(label, numerator, denominator):
+        value = numerator / denominator
+        if not isfinite(value) or value <= 0:
+            raise ValueError("距离与比例须为有限正数")
+        lines.append(f"{label}  {value:.3f}")
+
+    if eye_chin is not None:
+        if eye_chin <= 0:
+            raise ValueError("眼中点至下巴的投影距离须为正")
+        if length is not None:
+            ratio("机长 / 眼中点至下巴", length, eye_chin)
+        ratio("机宽 / 眼中点至下巴", short_px, eye_chin)
+    for name, value in (("指宽", finger), ("腕宽", wrist), ("握指含缝跨度", spread)):
+        if value is not None:
+            ratio(name + " / 机宽", value, short_px)
+    if gaps is not None:
+        if spread is None or not 0 <= gaps < spread:
+            raise ValueError("指缝合计须小于同一截线上实测的含缝跨度")
+        ratio("扣除指缝后的覆盖 / 机宽", spread - gaps, short_px)
+    if reach is not None:
+        if length is None or reach > length:
+            raise ValueError("横握须提供 --length 并沿长轴从同端边缘量至机背内的指尖")
+        ratio("横握伸入 / 机长", reach, length)
+    if arm is not None:
+        upper, fore = arm
+        if upper <= 0:
+            raise ValueError("肩到肘的投影距离须为正")
+        ratio("肘腕 / 肩肘", fore, upper)
+    if not lines:
+        raise ValueError("至少给一项同图实测值，遮挡处不要猜")
+    lines.append("仅为投影，须对照持机人的姿势、机位和前后距离。侧转、前伸或遮挡时勿据此单独缩手或手机。")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -89,13 +130,27 @@ def main():
                       help="手机长轴像素、鼻根到下巴像素和毫米数、脸与手机各自的相机深度。仅供预演")
     parser.add_argument("--reference", nargs=2, type=float, metavar=("PX", "MM"),
                         help="限四角模式。须确认参照线在同图近旁、共面且与机身长边平行。给出像素距离和已知毫米数，勿猜掌宽")
+    mode.add_argument("--grip", nargs=1, type=float, metavar="WIDTH",
+                      help="机身自身短轴投影像素。以下可选值均在同图同一持机者身上量，按可见部分填写")
+    group = parser.add_argument_group("握姿与人物投影，仅配合 --grip")
+    for key, label in (("length", "机身长轴投影"), ("eye-chin", "双眼中心连线中点至下巴"), ("finger", "垂直指轴的单指宽"),
+                       ("spread", "同一截线上数指含缝跨度"), ("gaps", "同一截线指缝合计"),
+                       ("reach", "横握时指尖从短边向机背内伸入量"), ("wrist", "垂直前臂的腕宽")):
+        group.add_argument("--" + key, nargs=1, type=float, metavar="PX", help=label)
+    group.add_argument("--arm", nargs=2, type=float, metavar=("UPPER", "FORE"), help="同侧肩肘、肘腕距离")
     args = parser.parse_args()
     if not all(isfinite(n) and n >= 0 for group in vars(args).values() if group for n in group):
         parser.error("请输入非负有限数")
     if args.reference and not args.corners:
         parser.error("参照只用于四角模式")
+    grip = {k: v[0] if len(v) == 1 else v for k, v in vars(args).items()
+            if k in ("length", "eye_chin", "finger", "spread", "gaps", "reach", "wrist", "arm") and v is not None}
+    if grip and not args.grip:
+        parser.error("握姿参数须与 --grip 一起使用")
     try:
-        if args.face:
+        if args.grip:
+            print(grip_projection(*args.grip, **grip))
+        elif args.face:
             print(compare_face(*args.face))
         else:
             print(span(*args.span) if args.span else measure(args.corners, args.reference))

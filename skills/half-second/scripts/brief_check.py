@@ -113,9 +113,13 @@ def portrait_notes(shot, text, **options):
     return notes
 
 
-def review(shot, *, young_asian=False, light_materials=False, portrait=False, texture=False, folder=None, record=None):
-    text = next((value.strip() for value in (shot.get("render"), shot.get("prompt"))
+def shot_text(shot):
+    return next((value.strip() for value in (shot.get("render"), shot.get("prompt"))
                  if isinstance(value, str) and value.strip()), "")
+
+
+def review(shot, *, young_asian=False, light_materials=False, portrait=False, texture=False, folder=None, record=None):
+    text = shot_text(shot)
     if not text:
         return ["缺少摄影词"]
     if shot.get("capture") == "edit" or shot.get("base") and shot.get("capture") != "fresh":
@@ -136,6 +140,93 @@ def review(shot, *, young_asian=False, light_materials=False, portrait=False, te
     return notes
 
 
+# 这些是分镜选择和原词摘录，不能用来推断成片真的对上了焦或动作。
+CAMPAIGN_CHOICES = {
+    "lead": ("机身", "动作", "反应"),
+    "layout": ("人左机右", "人右机左", "上下", "前后", "其他"),
+    "view": ("仰拍", "平视", "俯拍", "顶拍", "越肩", "其他"),
+}
+CAMPAIGN_LINES = {"moment": "用机引起的可见动作", "focus": "焦点与退让的景物", "light": "光线和材质"}
+PHONE_FACES = {"back": "机背", "front": "屏幕", "edge": "窄边"}
+GRIP = re.compile(
+    r"(左右手|[单左右双]手|[一两]只?手)(?:单独|屈肘|自然|分别|一起|轻|稳)*(?:[将把]手机)?"
+    r"([横竖]?)[着向屏]?[握持拿举托拍]"
+    r"(?=机|[着住起]?(?:[，,。；;\n]|$)|[^，,。；;\n]{0,20}(?:手机|机身|裸机|iPhone|18\s*Pro))", re.I)
+PHONE_AXIS = re.compile(r"(?:手机|机身)(?:保持|呈|为)?([横竖])(?=[直向屏着置握持拍])|"
+                        r"([横竖])(?=[着向屏]?[握持拿举托拍][着住起]?(?:手机|机身))")
+NEGATED_GRIP = re.compile(r"(?:不[再必许能让]|别让|勿|[别不](?=[单左右双一两横竖]))[^，,。；;\n]*")
+
+
+def phone_grip(shot, text):
+    """仅比较明确的持机手数、手机方向和可见面。画幅和计划握法不能证明实际写法。"""
+    plan = shot.get("action_plan")
+    face = shot.get("visible_face") or (plan.get("visible") if isinstance(plan, dict) else None)
+    if not isinstance(face, str) or face not in PHONE_FACES:
+        return None
+    positive = NEGATED_GRIP.sub("", NEGATIVE.sub("", text))
+    grips = GRIP.findall(positive)
+    hands = {hand for hand, _ in grips}
+    axes = {axis for _, axis in grips if axis}
+    axes.update(a or b for a, b in PHONE_AXIS.findall(positive))
+    if len(hands) != 1 or len(axes) != 1 or "免手持" in positive:
+        return None
+    count = "双手" if hands.pop() in ("左右手", "双手", "两手", "两只手") else "单手"
+    return count, axes.pop(), PHONE_FACES[face]
+
+
+def campaign_notes(shots, records, folder, lock=None):
+    """核对新拍组的实发内容。局部编辑不参与排重，指定连拍仅免除重复提示。"""
+    notes, group, grips = [], [], []
+    for i, shot in enumerate(shots, 1):
+        if shot.get("capture") == "edit" or shot.get("base") and shot.get("capture") != "fresh":
+            continue
+        key = str(shot.get("id", i))
+        text = shot_text(shot)
+        plan = shot.get("campaign")
+        if not isinstance(plan, dict):
+            notes.append((key, "缺少 campaign 分镜，先定第一眼、机位和人机位置。"))
+            plan = {}
+        else:
+            for field, choices in CAMPAIGN_CHOICES.items():
+                if plan.get(field) not in choices:
+                    notes.append((key, f"campaign.{field} 请选择 {'、'.join(choices)}。"))
+            for field, label in CAMPAIGN_LINES.items():
+                quote = plan.get(field)
+                if not isinstance(quote, str) or not quote.strip() or quote.strip() not in text:
+                    notes.append((key, f"campaign.{field} 未落实到摄影词，请摘录{label}的原句。"))
+        if not EDIT.match(text):
+            group.append(plan)
+            grips.append((key, phone_grip(shot, text)))
+        # 即使只拍手或背影，实际附件及其用途也要与独立记录一致。
+        record = records.get(key)
+        if "render_references" in shot or record is not None or shot.get("base") or shot.get("image"):
+            for note in call_notes(shot, record):
+                notes.append((key, note))
+            paths = shot.get("render_references")
+            if isinstance(paths, list):
+                for name in paths:
+                    if isinstance(name, str) and name.strip() and not (folder / name).is_file():
+                        notes.append((key, f"找不到实传附件 {name}，请核对实际来源。"))
+                planned = shot.get("planned_references")
+                if isinstance(planned, list) and planned != paths:
+                    reason = shot.get("reference_change")
+                    if not isinstance(reason, str) or not reason.strip():
+                        notes.append((key, "计划与实传附件不同，请在 reference_change 说明改动和原因。"))
+    if len(group) >= 3 and not (isinstance(lock, str) and lock.strip()):
+        for name, label in (("layout", "人机位置"), ("view", "机位"), ("lead", "第一眼")):
+            first = group[0].get(name)
+            if first in CAMPAIGN_CHOICES[name] and first != "其他" and all(p.get(name) == first for p in group):
+                notes.append(("整组", f"{label}全为「{first}」。按用机动作重排一镜，指定统一时记录 campaign_lock。"))
+        grip = grips[0][1]
+        if grip and all(value == grip for _, value in grips):
+            keys = "、".join(key for key, _ in grips)
+            count, axis, face = grip
+            alternative = "双手横拍" if count == "单手" else "单手竖持"
+            notes.append(("整组", f"{keys} 均为{count}{axis}持、露出{face}。按用途选一镜试试{alternative}、"
+                          "借支点免手持，或改从侧面、越肩取景。指定统一时记录 campaign_lock。"))
+    return notes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batch", type=Path, help="含镜头.json 的批次目录")
@@ -143,12 +234,21 @@ def main():
     parser.add_argument("--light-materials", action="store_true", help="浅色用材时提示深木色与棕黄滤镜")
     parser.add_argument("--portrait", action="store_true", help="复核露脸新拍的肤质参考、笑容和浅色窗景面光")
     parser.add_argument("--texture", action="store_true", help="包含 --portrait，逐镜核查拟传原片、实传附件与未传原因")
+    parser.add_argument("--campaign", action="store_true", help="检查新拍商拍分镜、原句和实际调用，包含 --texture")
+    parser.add_argument("--check", action="store_true", help="存在待核提示时退出码为 1，默认仅提示")
     args = parser.parse_args()
     source = args.batch / "镜头.json"
     try:
         shots = json.loads(source.read_text(encoding="utf-8-sig"))
         if not isinstance(shots, list) or not shots or not all(isinstance(s, dict) for s in shots):
             parser.error("镜头.json 应为非空镜头对象列表")
+        meta = args.batch / "批次.json"
+        info = json.loads(meta.read_text(encoding="utf-8-sig")) if meta.is_file() else {}
+        if not isinstance(info, dict):
+            parser.error("批次.json 需要对象")
+        campaign = args.campaign or info.get("require_campaign_review") is True
+        if campaign:
+            args.texture = True
         records = {}
         report = args.batch / "生成记录.json"
         if args.texture and report.is_file():
@@ -162,12 +262,16 @@ def main():
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print("仅供人工复核。用户指定和保留原片要求优先。")
+    issues = campaign_notes(shots, records, args.batch, info.get("campaign_lock")) if campaign else []
     for index, shot in enumerate(shots, 1):
         record = records.get(str(shot.get("id", index)))
         for note in review(shot, young_asian=args.young_asian, light_materials=args.light_materials,
                            portrait=args.portrait, texture=args.texture, folder=args.batch, record=record):
-            print(shot.get("id", index), note)
+            issues.append((str(shot.get("id", index)), note))
+    for key, note in dict.fromkeys(issues):
+        print(key, note)
+    return int(args.check and bool(issues))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

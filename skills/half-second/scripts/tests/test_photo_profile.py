@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -112,6 +113,57 @@ class ProfileTests(unittest.TestCase):
         self.invoke("--record", ".")
         save(self.limits, {sha256(self.sample.read_bytes()).hexdigest(): {"reason": "复盘"}})
         self.invoke("--check", ".", fail=True)
+
+    def test_local_phone_model_is_pinned_independently_of_references(self):
+        adapter = self.root / "phone_model.py"
+        adapter.write_bytes(b"raise AssertionError('must never import')")
+        expected = sha256(adapter.read_bytes()).hexdigest()
+        self.data["phone_model"] = {"path": adapter.name, "sha256": expected}
+        save(self.root / "profile.json", self.data)
+        private = json.loads(self.invoke())
+        self.assertEqual(Path(private["phone_model"]["path"]), adapter.resolve())
+        self.assertEqual(private["stamp"]["phone_model_sha256"], expected)
+        plain = json.loads(self.invoke("--standalone"))
+        self.assertNotIn("phone_model", plain)
+        other = plain["stamp"]["phone_model_sha256"]
+        self.assertNotEqual(other, expected)
+        self.invoke("--record", ".")
+        archive = self.batch / "机身模型" / "phone_model.py"
+        archive.parent.mkdir()
+        shutil.copyfile(adapter, archive)
+        for capture in ("fresh", "edit"):
+            shot = {"id": "A1", "capture": capture, "studio": {"model_sha256": expected}}
+            save(self.shots, [shot])
+            self.invoke("--check", ".")
+            shot["studio"]["model_sha256"] = other
+            save(self.shots, [shot])
+            self.assertIn("渲染记录与指定手机模型不一致", self.invoke("--check", ".", fail=True))
+        shutil.copyfile(SCRIPT.with_name("phone_model.py"), archive)
+        self.assertIn("归档与指定手机模型不一致", self.invoke("--check", ".", fail=True))
+        adapter.write_bytes(b"changed")
+        self.assertIn("指定手机模型已变", self.invoke(fail=True))
+        adapter.unlink()
+        self.invoke(fail=True)
+        self.invoke("--standalone")
+
+    def test_skill_entry_is_packaged_and_fingerprinted(self):
+        # Install a minimal independent copy. Keep the original package read-only.
+        dest = self.home / "team" / "half-second"
+        shutil.copytree(SCRIPT.parents[1], dest,
+                        ignore=shutil.ignore_patterns("*.jpg", "*.webp", "__pycache__"))
+        script = dest / "scripts/photo_profile.py"
+        cmd = [sys.executable, "-B", str(script), "--standalone"]
+        context = dict(cwd=self.batch, env=dict(os.environ, HOME=str(self.home)))
+        info = json.loads(subprocess.check_output(cmd, **context))
+        guide = dest / "SKILL.md"
+        self.assertEqual((Path(info["skill"]) / "SKILL.md").resolve(), guide.resolve())
+        self.assertEqual(info["references"], {})
+        subprocess.check_call(cmd + ["--record", "."], **context, stdout=subprocess.DEVNULL)
+        guide.write_text("更新取景偏好", encoding="utf-8")
+        result = subprocess.run(cmd + ["--check", "."], **context,
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("摄影基准与批次记录不同", result.stderr)
 
     def test_original_roles_and_review(self):
         save(self.batch / "批次.json", {"require_original_refs": True})

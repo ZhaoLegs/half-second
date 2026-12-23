@@ -43,8 +43,10 @@ def choose(scenes, count, seed=None, skip=()):
     pool.remove(first)
 
     def rank(scene):
+        # 三镜组先争取两种握法和两个观察面，再偏好语音、视频和拍摄。
         diversity = variety(group + [scene])
-        return (diversity[:3], scene["action"] in PREFERRED,
+        contrast = (diversity[3] > 1, diversity[4] > 1) if len(group) >= 2 else ()
+        return (diversity[:3], contrast, scene["action"] in PREFERRED,
                 scene["action"] != "接听", diversity[3:])
 
     while len(group) < count:

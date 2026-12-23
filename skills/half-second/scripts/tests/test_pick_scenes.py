@@ -38,11 +38,21 @@ class ScenePickerTests(unittest.TestCase):
         preferred = 0
         for seed in range(256):
             group = pick_scenes.choose(self.scenes, 3, seed)
-            self.assertEqual(pick_scenes.variety(group)[:3], (3, 3, 3))
+            variety = pick_scenes.variety(group)
+            self.assertEqual(variety[:3], (3, 3, 3))
+            self.assertGreaterEqual(variety[3], 2, "三张不应同一种握法")
+            self.assertGreaterEqual(variety[4], 2, "三张不应都只看同一面")
             seen.update(s["id"] for s in group)
             preferred += sum(s["action"] in pick_scenes.PREFERRED for s in group)
         self.assertGreater(preferred, 256 * 2)
         self.assertEqual(seen, {s["id"] for s in self.scenes})
+
+    def test_limited_catalog_keeps_the_requested_count(self):
+        pool = [s for s in self.scenes if s["hold"] == "单手"
+                and s["action_plan"]["visible"] == "front"]
+        result = pick_scenes.choose(pool, 3, seed=5)
+        self.assertEqual(len({s["id"] for s in result}), 3)
+        self.assertEqual(pick_scenes.variety(result)[3:], (1, 1))
 
     def test_skip_and_limits(self):
         skip = ["rooftop", "lantern"]

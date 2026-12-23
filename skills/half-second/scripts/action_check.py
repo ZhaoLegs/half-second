@@ -193,6 +193,8 @@ def viewing_notes(shot):
         if not hands_free and not LANDSCAPE_PHONE.search(scene):
             return extra
         face = clean(shot.get("visible_face"))
+    if not hands_free:
+        notes.append("拟合前先对照同机位原图。肩肘腕能否接到掌根？手和手机是否一起近大？分开查单指宽、指缝和指尖伸入机背的长度。")
     if hands_free:
         notes.append("确认机底托边或夹具的支点和接触影。双手各有去处，检查是否多出一只扶手机的手。")
         if re.search("琴键|钢琴|琴架|谱架", scene) and re.search("近景|特写|半身|中景|拍到腰|取到腰", scene):

@@ -48,6 +48,32 @@ class ScaleCheckTest(unittest.TestCase):
             self.assertIn("暂不估算", report)
             self.assertNotIn("mm", report)
 
+    def test_grip_compares_owner_and_finger_projections_across_resizes(self):
+        inputs = ("--grip", 150, "--length", 300, "--eye-chin", 200, "--wrist", 80, "--finger", 35,
+                  "--arm", 100, 125, "--reach", 75)
+        report = self.cli(*inputs)
+        self.assertEqual(report, self.cli(*(v * 2 if isinstance(v, int) else v for v in inputs)))
+        for value in ("1.500", "0.750", "0.533", "0.233", "1.250", "0.250"):
+            self.assertIn(value, report)
+        self.assertNotIn("mm", report)
+        self.assertNotIn("通过", report)
+
+    def test_spread_separates_negative_space_from_digit_coverage(self):
+        wide = self.cli("--grip", 200, "--spread", 180, "--gaps", 50)
+        tight = self.cli("--grip", 200, "--spread", 130, "--gaps", 0)
+        self.assertIn("0.900", wide)
+        self.assertEqual(wide.splitlines()[1], tight.splitlines()[1])
+        self.assertIn("0.650", tight)
+        self.assertNotIn("指缝", self.cli("--grip", 200, "--spread", 180))
+
+    def test_grip_rejects_missing_or_inconsistent_measurements(self):
+        for bad in ((), ("--gaps", 2), ("--finger", 0), ("--spread", 10, "--gaps", 10),
+                    ("--eye-chin", 0), ("--reach", 301), ("--arm", 0, 1), ("--wrist", "nan")):
+            self.cli("--grip", 150, "--length", 300, *bad, expected=2)
+        self.cli("--span", 0, 1, 2, 3, 4, 5, "--wrist", 5, expected=2)
+        self.cli("--grip", 0, "--finger", 30, expected=2)
+        self.cli("--grip", 150, "--reach", 25, expected=2)
+
     def test_segment_reports_only_projected_coverage(self):
         report = self.cli("--span", 10, 10, 40, 50, 100, 200)
         self.assertIn("50.00 px", report)

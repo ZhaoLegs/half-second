@@ -52,7 +52,7 @@ const rules=master.split(/\r?\n/);
 const modelRule=rules.find(line=>line.startsWith('· 生图模型。'));
 const adRule=rules.find(line=>line.startsWith('· 广告取景。'));
 function wantsCandid(text) {
-  return /(?:不要|不用|不想要|别|去掉|减少|减弱|弱化|降低|淡化|去除|太像)[^，。\n]{0,6}(?:广告(?!牌)|大片)|(?:广告感|大片感)(?:太|过于|有点)强|(?:自然|日常|纪实|平视|只要|改成|换成|纯)(?:随手拍|随拍|纪实|抓拍)|朋友随手拍/.test(text);
+  return /(?:不要|不用|不想要|别|去掉|减少|减弱|弱化|降低|淡化|去除|太像)[^，。\n]{0,6}(?:广告(?!牌)|商拍|商业摄影|大片)|(?:广告感|商拍感|商业摄影感|大片感)(?:太|过于|有点)强|(?:自然|日常|纪实|平视|只要|改成|换成|纯)(?:随手拍|随拍|纪实|抓拍)|朋友随手拍/.test(text);
 }
 function appendReferences(parts) {
   if (styleShot) parts.push(styleCue(styleShot));
@@ -64,7 +64,7 @@ function revisionRules(change) {
   const clauses=change.split(/[，,。；;\n]/).filter(s=>!/^\s*(保留|别改|不要改|不改)|不动|不变|保持原样/.test(s));
   const edits=clauses.join('\n');
   const topics=[];
-  if (clauses.some(s=>!wantsCandid(s) && /广告感|广告大片|大片感|视觉冲击力|更像广告|(?:不够|更有|更像|拍成|拍出|像)大片/.test(s))) {
+  if (clauses.some(s=>!wantsCandid(s) && /广告感|广告大片|商拍感|商业摄影感|大片感|视觉冲击力|更像广告|(?:不够|更有|更像|拍成|拍出|像)大片/.test(s))) {
     topics.push('广告取景');
   }
   if (/汗|干爽/.test(edits)) topics.push('干爽');

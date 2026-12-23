@@ -30,7 +30,8 @@ def resolve(standalone=False):
         "SKILL.md", "references/master-prompt.txt", "references/shot-reading.md",
         "references/scene-actions.json", "scripts/brief_check.py", "scripts/quality.py",
         "scripts/phone_studio.py", "scripts/photo_profile.py", "scripts/pick_scenes.py",
-        "scripts/action_check.py", "references/pose-checks.md", "references/palettes.json",
+        "scripts/action_check.py", "scripts/scale_check.py",
+        "references/pose-checks.md", "references/palettes.json",
         "references/actions.md", "references/studio.md", "references/export.md")}
     stamp = {"profile": "half-second", "phone_model_sha256": digest(SKILL / "scripts/phone_model.py")}
     result = {"stamp": stamp, "skill": str(SKILL), "guides": {}, "references": {}}
@@ -43,6 +44,14 @@ def resolve(standalone=False):
             raise ValueError("缺少本机摄影配置名称")
         stamp["profile"] = data["profile"]
         rules["profile"] = digest(config)
+        if "phone_model" in data:
+            # Verify the explicitly selected local adapter without importing user code.
+            model = data["phone_model"]
+            path = resource(root, model["path"])
+            if digest(path) != model["sha256"]:
+                raise ValueError("指定手机模型已变，请重新核对来源")
+            stamp["phone_model_sha256"] = model["sha256"]
+            result["phone_model"] = dict(model, path=str(path))
         for key, name in data["guides"].items():
             path = resource(root, name)
             result["guides"][key] = str(path)
@@ -122,7 +131,14 @@ def check_batch(folder, profile, blocked, record, review=False):
     shots = quality.read(folder / "镜头.json")
     if not isinstance(shots, list) or not shots:
         raise ValueError("镜头清单为空或格式有误")
+    expected = stamp["phone_model_sha256"] if "phone_model" in profile else None
+    model_archive = folder / "机身模型" / "phone_model.py"
+    if expected and model_archive.exists() and digest(model_archive) != expected:
+        raise ValueError("批次归档与指定手机模型不一致")
     for shot in shots:
+        studio = shot.get("studio")
+        if expected and studio and studio.get("model_sha256") != expected:
+            raise ValueError(f"{shot['id']} 渲染记录与指定手机模型不一致")
         key = shot["id"]
         editing = shot.get("capture") == "edit"
         if not editing and (strict or "original_refs" in shot):

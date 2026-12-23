@@ -2,12 +2,13 @@
 
 ## 本机基准与批次
 
-`scripts/photo_profile.py` 只从当前用户的 `~/.config/half-second/profile.json` 读取已配置的本机资料。配置可链接到个人项目，`root` 相对配置原件所在目录。程序核对原图摘要和参考限制。没有个人配置时使用包内规则。切换目录不读取新目录里同名配置。明确只测包内版本时，以下命令均附 `--standalone`。
+`scripts/photo_profile.py` 只从当前用户的 `~/.config/half-second/profile.json` 读取已配置的本机资料。配置可链接到个人项目，`root` 相对配置原件所在目录。程序核对原图摘要和参考限制。选片经验随 `SKILL.md` 一起校验。没有个人配置时使用包内规则。切换目录不读取新目录里同名配置。明确只测包内版本时，仅对 `photo_profile.py` 的各次调用加 `--standalone`。
 
+- 本机可用 `phone_model` 指定已核对的三维模型入口，`path` 相对配置的 `root`，`sha256` 为该文件摘要。脚本仅读取校验，不执行模型。登记前核实来源。指定后，归档与逐镜 `studio.model_sha256` 均须匹配该摘要，再用 `quality.py` 核验实际渲染。换机须先核实用户指定的新模型，不能靠修改批次摘要放行。
 - `guides` 中的路径只用于读资料。相对链接以对应文档所在目录为准。所有新批次写在当前工作项目，禁止把个人素材、配置、历史批次或绝对路径复制到公共包。当前项目若为共享仓库，个人资料和调用记录只在本机私有工作目录保存。
 - 每张在 `reference_plan` 记实际查看的图号、借用部位与本镜头变化。参考清单的 `local` 只供本地查看。`conditional` 仍须按用户授权和工具能力判断。独立参考不可用时按文字新拍，写明原因。不能用编辑旧图冒充新拍。
 - 新批次写好 `镜头.json` 后，运行 `python3 -B <技能目录>/scripts/photo_profile.py --record <批次目录>`，只首次创建 `摄影基准.json`，记录入口、规则与机身模型摘要。核对初稿和出图后均运行同脚本的 `--check <批次目录>`，同时检查个人和当前批次上级目录的限制表。历史批次不回填。若摘要变化，先核对实际版本，保留旧记录。
-- 另按[肤质参照与广告验收](shot-reading.md#肤质参照与广告验收)运行 `brief_check.py <批次目录> --texture`，实发后检查每镜原词、附件顺序与用途。再运行 `quality.py <批次目录> --require-hardware --check` 并目检。基准相同只表明规则和可用资料一致，实际附件、生成参数与观感须分别对照。
+- 另按[肤质参照与广告验收](shot-reading.md#肤质参照与广告验收)运行 `brief_check.py <批次目录> --campaign --check`（含 `--texture`，见[分镜记录](shot-reading.md#商拍主次与组照)），实发后检查每镜原词、附件顺序与用途。再运行 `quality.py <批次目录> --require-hardware --check` 并目检。基准相同只表明规则和可用资料一致，实际附件、生成参数与观感须分别对照。
 
 ### 外部原图核对
 
@@ -106,7 +107,7 @@ python3 -B "$skill/scripts/render_comparison.py" "提示词/候车室-v2/对照.
 
 ## 记录逐张验收结果
 
-新批次的 `批次.json` 写入 `"profile": "half-second"` 和 `"require_hardware": true`。每张有可见手机的成片保留完整的 `fit` 输出。将建模源存入批次的 `机身模型/phone_model.py`。在 `镜头.json` 的每条记录中填好下列字段，将摘要换成实际 `render.json` 的值。只有画面完全没有手机时才填 `"visible_face": "none"`。
+新批次的 `批次.json` 里，`profile` 沿用本次 `photo_profile.py` 的 `stamp.profile`。仅使用安装包时为 `half-second`。同时写入 `"require_hardware": true`。每张有可见手机的成片保留完整的 `fit` 输出。将建模源存入批次的 `机身模型/phone_model.py`。在 `镜头.json` 的每条记录中填好下列字段，将摘要换成实际 `render.json` 的值。只有画面完全没有手机时才填 `"visible_face": "none"`。
 
 ```json
 {
@@ -123,7 +124,7 @@ python3 -B "$skill/scripts/render_comparison.py" "提示词/候车室-v2/对照.
 
 新建一次验收记录。只有确认是未经返修的首轮原片时才加 `--first`。既有的 `验收.json` 会保留。
 
-新广告在 `--init` 前给 `批次.json` 写入 `"require_scene_review": true`、`"require_ad_impact": true`、`"require_texture_review": true` 和 `"require_hardware": true`。场景复核的新清单默认包括独立的广告视觉冲击力。非广告可设 `require_ad_impact` 为 `false`。质感两项通过 `require_texture_review` 单独开启。既有清单保留原判断，显式开启新项后需重新看图补录。详见[评片依据](shot-reading.md#肤质参照与广告验收)。
+新广告在 `--init` 前给 `批次.json` 写入 `"require_scene_review": true`、`"require_ad_impact": true`、`"require_texture_review": true`、`"require_campaign_review": true`、`"require_proportion_review": true` 和 `"require_hardware": true`。场景复核的新清单默认包括独立的广告视觉冲击力。非广告可设 `require_ad_impact` 为 `false`。质感两项通过 `require_texture_review` 单独开启。既有清单保留原判断，显式开启新项后需重新看图补录。详见[评片依据](shot-reading.md#肤质参照与广告验收)。
 
 ```bash
 python3 -B "$skill/scripts/quality.py" "提示词/候车室" --init --require-hardware
@@ -137,18 +138,24 @@ python3 -B "$skill/scripts/quality.py" "提示词/候车室" --init --require-ha
 {
   "scene_review": {
     "use": {"status": "通过", "note": "双眼看取景屏，后摄对准前方跃出水面的鱼。"},
+    "proportion": {"status": "通过", "note": "近肘微弯，腕部自然收窄。手与横机比脸略近，长指落在端角。替换后指尖仍贴边，没吞掉指缝。"},
     "support": {"status": "通过", "note": "人坐在石阶上，双肩放松，两肘松弯，手腕顺接前臂，双手分握短边。"},
     "face_light": {"status": "通过", "note": "侧光落在近眼下方和颧骨，能看清眼角笑纹。"},
     "ad_impact": {"status": "通过", "note": "缩图先见橘色袖口托着的横机，沿双臂读到笑眼。画角短促的水花交代按下快门的时机。"},
+    "first_read": {"status": "通过", "note": "先看到指尖扣住横机，边角水花暗于手背，没有抢走视线。"},
+    "interaction": {"status": "通过", "note": "遮住机身仍看得出惊喜，露出横机才看清双手在追拍水花。"},
+    "light_priority": {"status": "通过", "note": "近侧镜圈和指尖最清楚，侧光在银边很窄，到颧面散开，水面稍柔。"},
     "skin_response": {"status": "通过", "note": "笑意带起下眼睑，眼下一道短影衬出颧面的小块亮光，脸颊比鼻侧略红。"},
     "phone_finish": {"status": "通过", "note": "银框反出窄条天光，机背漫反光更柔，暗镜片留一小块水色，指缘贴合处有短影。"}
   }
 }
 ```
 
-按实际用途写出手机朝向、视线和动作的关系。拍照时另查目标是否在后摄前方。沿肩、肘、腕找到承重点，再看面光落在哪里、表情是否可读。
+新商拍首稿用 `--init --first` 自动开启 `require_proportion_review`。其他新广告和返修在批次中显式开启。按[整体比例](actions.md#整体比例)记录可见关系、尺度依据和合成前后的变化。关键握点或归属存疑记「待核」，明确偏差记「需修」。免手持时写人物和机身各自的支点及距离。硬件摘要匹配不代替此项。旧批次按当时的清单读取。
 
-质感先把成片和选片中的脸放到相近大小，再回原尺寸看可见细节。`skin_response` 记录表情怎样改变眼颊起伏、局部肤色与光泽，单写干爽或有毛孔不足以判断。`phone_finish` 看可见材质的反光、接触影和现场是否吻合。只露正面就看玻璃和银边。硬件来源核验与材质观感分开判断。
+新广告用 `--init` 创建的清单自动启用 `strict_campaign`。先独立看图，按[首屏验收](shot-reading.md#肤质参照与广告验收)逐项填写。保留为「偏差」的原词项会让整镜待核，确认丢失关键动作或取景时记「需修」。不允许用批量通过替代看图。历史广告可用 `quality.py 批次目录 --strict-campaign --check` 只读复核，保留旧统计。
+
+质感先把成片和外部原图中的脸放到相近大小，再回原尺寸看可见细节。`skin_response` 记录表情怎样改变眼颊起伏、局部肤色与光泽，单写干爽或有毛孔不足以判断。`phone_finish` 看可见材质的反光、接触影和现场是否吻合。只露正面就看玻璃和银边。硬件来源核验与材质观感分开判断。
 
 各项适用时均须「通过」。人物面部或手机确实不入画时，相应质感项可记「不适用」并说明原因。看不清就留「待核」，漏填同样待核。除「待核」外各项均须有自己的 `note`，有「需修」还要在同一份验收记录的 `fix` 写改法。脚本只核对记录，不按字数或画面自动打分。
 

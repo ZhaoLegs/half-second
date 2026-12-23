@@ -121,8 +121,8 @@ class RenderTest(unittest.TestCase):
             console.log(JSON.stringify([fresh, styled, colored, edit('胳膊比例不对'), edit('前臂太长'),
                 edit('保留前臂比例，改成竖靠谱架语音对话'), edit('人物质感还是欠缺一些'),
                 edit('不要那么多的痘印'), edit('保留人物质感，只去汗'), edit('手机质感不够'),
-                ['增加这种广告感或者这种大片感呀','原片不够大片','缺少广告大片的视觉冲击力'].map(edit),
-                ['保留广告感，只去汗','不要大片感','把广告牌拿掉','一大片树叶挡住了脸','广告感太强','只改左手拇指'].map(edit),
+                ['增加这种广告感或者这种大片感呀','原片不够大片','缺少广告大片的视觉冲击力','缺了商拍感'].map(edit),
+                ['保留广告感，只去汗','不要大片感','不要商拍感','把广告牌拿掉','一大片树叶挡住了脸','广告感太强','只改左手拇指'].map(edit),
                 candid, documentary]));
         """
         result = subprocess.run(["node", "-e", mock + js + exercise, master],
